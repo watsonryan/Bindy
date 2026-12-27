@@ -8,6 +8,12 @@ const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const { setTimeout: sleep } = require('node:timers/promises');
 
+// Optional local run: node test/resident.cjs --iterm reveals this iTerm tab once.
+const native = process.argv.includes('--iterm');
+const terminal = require('../src/terminal.cjs');
+if (native) assert(process.platform === 'darwin' && terminal.canTarget(terminal.origin(process.env)),
+  'Run --iterm from a local iTerm session');
+
 if (!process.versions.electron) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bindy-resident-'));
   try {
@@ -32,7 +38,7 @@ if (!process.versions.electron) {
     Object.assign(env, { HOME:dir, CODEX_HOME:dir+'/codex-home', CLAUDE_CONFIG_DIR:dir+'/claude-home', PATH:dir, BINDY_HOME:dir, BINDY_TEST_NODE:process.execPath });
     const headless = process.platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY;
     const args = headless ? ['--ozone-platform=headless','--disable-gpu','--screen-info={1280x800}'] : [];
-    const proc = spawnSync(require('electron'), [...args, '--user-data-dir=' + path.join(dir, 'data'), __filename], {
+    const proc = spawnSync(require('electron'), [...args, '--user-data-dir=' + path.join(dir, 'data'), __filename, ...process.argv.slice(2)], {
       env, stdio: ['ignore','inherit','inherit'], timeout: 35000
     });
     if (proc.error) throw proc.error;
@@ -48,9 +54,18 @@ if (!process.versions.electron) {
   let folderPrompts = 0;
   dialog.showOpenDialog = async () => { folderPrompts++; return { canceled:true }; };
 
+  const target = native ? process.env.ITERM_SESSION_ID : 'w1t3p2:11111111-2222-4333-8444-555555555555';
+  const show = terminal.showTerminal;
+  const requests = [];
+  terminal.showTerminal = async route => {
+    requests.push(route);
+    if (requests.length === 1) return false;
+    return native ? show(route) : true;
+  };
+
   function notify(provider, event) {
     const result = spawnSync(process.env.BINDY_TEST_NODE, [path.resolve(__dirname, '../bin/notify.cjs'), provider], {
-      env: { BINDY_HOME:dir }, encoding:'utf8', timeout:4000,
+      env: { BINDY_HOME:dir, TERM_PROGRAM:'iTerm.app', ITERM_SESSION_ID:target }, encoding:'utf8', timeout:4000,
       input: JSON.stringify({cwd:'/tmp/orbit', session_id:'sample-session', ...event})
     });
     assert.ifError(result.error);
@@ -62,6 +77,7 @@ if (!process.versions.electron) {
   app.once('browser-window-created', (_, win) => {
     // Keep scripted input separate from real desktop keyboard and mouse events.
     // test:native exercises OS window focus with its own short-lived profile.
+    const showFixture = win.show.bind(win), hideFixture = win.hide.bind(win);
     let visible=false, active=0, passive=0;
     win.isVisible=()=>visible;
     win.hide=()=>{visible=false;};
@@ -87,10 +103,36 @@ if (!process.versions.electron) {
       try {
         const shortcut = keys.get('CommandOrControl+Shift+Space');
         assert.equal(typeof shortcut, 'function');
-        await expectNotice('approval','Run the orbit tests');
+        if (native) await expectNotice('done','Testing Show iTerm tab');
+        else await expectNotice('approval','Run the orbit tests');
         for (let n=0; !visible && n<50; n++) await sleep(30);
         assert(visible && passive===1 && !active,'approval should appear without focus');
         assert(await exec("!$('settings').hidden && $('route').textContent.includes('Terminal only')"));
+        if (process.platform === 'darwin') {
+          assert(await exec("!$('terminal').hidden && $('terminal').textContent==='Show iTerm tab'"));
+          assert(await exec("$('terminal').click(); $('terminal').click(); $('terminal').disabled"));
+          await waitFor("!$('terminal').disabled && $('terminalHelp').textContent.includes('iTerm')");
+          assert(visible && requests.length === 1);
+          assert(requests[0].term === 'iTerm.app' && requests[0].target === target);
+          if (native) {
+            showFixture();
+            app.focus({steal:true});
+            for (let i=0; i<40 && !win.isFocused(); i++) await sleep(30);
+            assert(win.isFocused(), 'fixture must have focus before the reveal');
+          }
+          await exec("$('terminal').click()");
+          await waitFor(collapsed);
+          if (native) hideFixture();
+          assert.equal(requests.length, 2);
+          assert(requests[1].target === target);
+          assert(!visible, 'successful retry folds the alert');
+          console.log(native ? 'Native iTerm reveal passed.' : 'Terminal retry passed.');
+          if (native) return app.quit();
+          win.webContents.send('open-alerts');
+          await waitFor("!$('alertList').hidden");
+          await exec("$('alertRows').firstElementChild.click()");
+          await expectNotice('approval','Run the orbit tests');
+        }
         await exec("$('dismiss').click()");
         await waitFor(collapsed);
         assert(!visible,'dismiss hides paperclip');
@@ -171,6 +213,6 @@ if (!process.versions.electron) {
   app.whenReady().then(async()=>{
     await sleep(250);
     assert.equal(require('electron').BrowserWindow.getAllWindows().length,0,'idle launch should not create a renderer');
-    notify('codex', approval);
+    notify('codex', native ? {hook_event_name:'Stop',last_assistant_message:'Testing Show iTerm tab.'} : approval);
   }).catch(e=>{ console.error(e);app.exit(1); });
 }

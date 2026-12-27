@@ -27,8 +27,31 @@ function origin(env) {
   return canTarget(route) ? route : { term };
 }
 
+// Launch Services can accept the reveal URL while iTerm stays in the background.
+// Check AppKit directly. No keystrokes, terminal scripting, or alert data in the script.
+const focusITerm = `
+ObjC.import('AppKit');
+function run() {
+  const id = 'com.googlecode.iterm2';
+  const workspace = $.NSWorkspace.sharedWorkspace;
+  function front() {
+    return ObjC.unwrap(workspace.frontmostApplication.bundleIdentifier) === id;
+  }
+  if (front()) return 'front';
+  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id);
+  if (!apps.count) return 'missing';
+  const app = apps.objectAtIndex(0);
+  app.unhide;
+  app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
+  for (let i = 0; i < 15; i++) {
+    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.04));
+    if (front()) return 'front';
+  }
+  return 'background';
+}`;
+
 // Only the resident process invokes this on the user's explicit Show action.
-// A successful launch means macOS accepted the request. A tab may have closed.
+// Foreground status confirms the app, not whether a particular tab still exists.
 async function showTerminal(event, { platform = process.platform, exec = execFile } = {}) {
   const term = event?.term;
   if (platform !== 'darwin' || typeof term !== 'string' || !Object.hasOwn(terminals, term)) return false;
@@ -36,8 +59,13 @@ async function showTerminal(event, { platform = process.platform, exec = execFil
   const open = argv => new Promise(resolve => {
     exec('/usr/bin/open', argv, { timeout:4000 }, error => resolve(!error));
   });
-  if (canTarget(event) && await open([...args, 'iterm2:reveal?sessionid=' + event.target])) return true;
-  return open(args);
+  const revealed = canTarget(event) && await open([...args, 'iterm2:reveal?sessionid=' + event.target]);
+  if (!revealed && !await open(args)) return false;
+  if (term !== 'iTerm.app') return true;
+  return new Promise(resolve => {
+    exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e', focusITerm], { timeout:2500 },
+      (error, output) => resolve(!error && output.trim() === 'front'));
+  });
 }
 
 module.exports = { terminals, origin, canTarget, showTerminal };

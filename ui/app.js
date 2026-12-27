@@ -208,6 +208,7 @@ function showNotice(n = notices.find(item=>!item.silenced)) {
       'Check the original terminal before trying again.' : 'Check the original terminal for the outcome.';
   }
   $('terminal').hidden = !n.terminal;
+  $('terminal').disabled = false;
   $('terminal').textContent = n.terminal ? 'Show ' + n.terminal : '';
   $('separate').firstChild.textContent = resumeChat ? 'Back to chat ' : 'Quick ask ';
   badge();
@@ -286,11 +287,24 @@ $('dismiss').onclick = () => {
 };
 $('terminal').onclick = async () => {
   const n = shown;
-  if (!n?.terminal || !ui) return;
-  const opened = await ui.terminal(n.term, n.route);
+  const button = $('terminal');
+  if (!n?.terminal || !ui || button.disabled) return;
+  clearTimeout(autoFold);
+  button.disabled = true;
+  button.textContent = 'Opening…';
+  $('terminalHelp').textContent = '';
+  let opened = false;
+  try { opened = await ui.terminal(n.term, n.route); }
+  catch { /* Keep the alert available for retry if the IPC call fails. */ }
   if (shown !== n) return;
-  if (opened) fold(true);
-  else $('terminalHelp').textContent = 'Bring the original terminal to the front manually.';
+  button.disabled = false;
+  button.textContent = 'Show ' + n.terminal;
+  if (opened) return fold(true);
+  const app = n.terminal.replace(/ tab$/, '');
+  $('terminalHelp').textContent = 'Couldn’t bring ' + app + ' forward. Try again or ' +
+    ($('origin').hidden ? 'open it manually.' : 'copy the resume command under Original chat.');
+  layout();
+  $('terminalHelp').scrollIntoView({ block:'nearest' });
 };
 function setMode() {
   const p = $('agent').value;

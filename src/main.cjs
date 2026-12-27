@@ -346,6 +346,8 @@ function ensureWindow() {
   win = new BrowserWindow({
     width: 432, height: 520, x: r.x + r.width - 462, y: r.y + r.height - 540,
     title: 'Bindy', show: false, frame: false, transparent: true, hasShadow: false,
+    // Passive alerts must respond to the first click while another app has focus.
+    acceptFirstMouse: mac && !legacy,
     resizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,

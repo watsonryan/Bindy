@@ -14,6 +14,7 @@ function launcher(...results) {
   const calls = [];
   const exec = (path, args, options, done) => {
     calls.push([path, args, options]);
+    if (path === '/usr/bin/osascript') return done(null, 'front\n');
     done(results.shift() ? null : Error('unavailable'));
   };
   return { calls, options:{ platform:'darwin', exec } };
@@ -31,7 +32,10 @@ test('iTerm2 reveal uses the originating ID, independently of private question t
   assert.equal(alert.call, event.call);
   const { calls, options } = launcher(true);
   assert.ok(await showTerminal(alert, options));
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][0], '/usr/bin/osascript');
+  assert.ok(!calls[1][1].join(' ').includes(target));
+  assert.ok(!calls[1][2].shell && calls[1][2].timeout > 0);
   const [path, args, config] = calls[0];
   assert.equal(path, '/usr/bin/open');
   assert.deepEqual(args, ['-b', 'com.googlecode.iterm2', 'iterm2:reveal?sessionid=' + target]);
@@ -42,8 +46,21 @@ test('failed targeted reveal retries app-only and reports delivery failure', asy
   for (const fallback of [false, true]) {
     const { calls, options } = launcher(false, fallback);
     assert.equal(await showTerminal(event, options), fallback);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, fallback ? 3 : 2);
     assert.deepEqual(calls[1][1], ['-b', 'com.googlecode.iterm2']);
+  }
+});
+
+test('a successful open alone does not confirm that iTerm came forward', async () => {
+  for (const alert of [event, {term:'iTerm.app'}]) {
+    for (const result of ['background\n', '', null]) {
+      const exec = (path, args, options, done) => {
+        if (path === '/usr/bin/open') return done(null);
+        assert.equal(path, '/usr/bin/osascript');
+        done(result === null ? Error('timeout') : null, result);
+      };
+      assert.equal(await showTerminal(alert, { platform:'darwin', exec }), false);
+    }
   }
 });
 
@@ -69,7 +86,8 @@ test('only complete local session IDs from the terminal environment may select a
     assert.equal(validate({ ...event, target:bad }).target, undefined);
     const { calls, options } = launcher(true);
     assert.ok(await showTerminal({ ...event, target:bad }, options));
-    assert.deepEqual(calls.map(c => c[1]), [['-b', 'com.googlecode.iterm2']]);
+    assert.deepEqual(calls[0][1], ['-b', 'com.googlecode.iterm2']);
+    assert.equal(calls[1][0], '/usr/bin/osascript');
   }
   for (const name of ['TMUX','TMUX_PANE','STY','ZELLIJ_SESSION_NAME','SSH_CONNECTION','SSH_TTY']) {
     const alert = normalize('codex', raw, { ...env, [name]:'inherited' });
