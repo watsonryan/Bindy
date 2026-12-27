@@ -2,11 +2,9 @@
 
 Bindy is a desktop paperclip for **Codex and Claude Code**. When one of your terminals needs a decision, Bindy shows the question or command and the session it came from. Reply in the bubble or return to that terminal.
 
-[Try the interactive demo](#demo) · [User guide](docs/guide.md) · [Claude Code setup](docs/claude.md) · [MIT license](LICENSE)
+[Try the interactive demo](https://watsonryan.github.io/Bindy/) · [User guide](docs/guide.md) · [Claude Code setup](docs/claude.md) · [MIT license](LICENSE)
 
-[![Bindy showing a terminal question and a command review](docs/assets/bindy.gif)](#demo)
-
-## Demo
+[![Bindy showing a terminal question and a command review](docs/assets/bindy.gif)](https://watsonryan.github.io/Bindy/)
 
 [Download the interactive demo](https://github.com/watsonryan/Bindy/releases/download/v0.4.0-beta.2/Bindy-Interactive.html) or open [ui/index.html](ui/index.html) in a local checkout. Switch between the two simulated terminals while drafting a reply. The demo uses scripted conversations and runs no commands.
 
@@ -22,9 +20,13 @@ Bindy is a desktop paperclip for **Codex and Claude Code**. When one of your ter
 
 The Homebrew package targets **Apple silicon on macOS 13 or later**. This beta has an ad-hoc signature only and lacks Apple notarization. If macOS blocks the package, leave its protections enabled and use the [source instructions](docs/guide.md#from-source) or wait for a notarized release.
 
-Install from the [Homebrew tap](https://github.com/watsonryan/homebrew-bindy)
+Install from the [Homebrew tap](https://github.com/watsonryan/homebrew-bindy) or download the [Apple silicon prerelease](https://github.com/watsonryan/Bindy/releases/tag/v0.4.0-beta.2).
+
+Review the [cask](https://github.com/watsonryan/homebrew-bindy/blob/main/Casks/bindy.rb) first. If you trust it, use the following commands. On older Homebrew versions without `brew trust`, omit the middle line.
 
 ```sh
+brew tap watsonryan/bindy
+brew trust --cask watsonryan/bindy/bindy
 brew install --cask watsonryan/bindy/bindy
 ```
 

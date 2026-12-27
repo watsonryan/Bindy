@@ -23,6 +23,10 @@ The default build uses an ad-hoc signature. To sign and notarize, set `BINDY_SIG
 
 Pushing a new beta tag triggers the release workflow. To rerun the workflow for an existing tag without a release, use `gh workflow run release.yml --ref vVERSION` on the published repository. The workflow runs tests, builds the ad-hoc package and publishes a prerelease with its matching `bindy.rb`. After verifying the downloaded archive checksum, copy **that release’s** cask to the tap and commit it. The app repository workflow has no credentials for the tap.
 
+## Hosted demo
+
+The [live demo](https://watsonryan.github.io/Bindy/) is served from the root of the `gh-pages` branch. Run `npm run pages` and publish only the generated `_site/index.html`, `icon.png` and `.nojekyll` there. Check the deployed HTML against the local build. If you switch the Pages source to GitHub Actions, use the Demo workflow instead.
+
 ## Visual assets
 
 Run `node scripts/hero.cjs` with the installed Electron dependency, ImageMagick 7 and macOS iconutil. The demo uses scripted input. Inspect the GIF and icon before committing.

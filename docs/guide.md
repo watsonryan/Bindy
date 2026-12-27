@@ -2,7 +2,7 @@
 
 Bindy runs on your desktop alongside your coding CLI. A terminal alert belongs to the session that raised it. **Quick ask** starts a separate conversation.
 
-[Try the demo](../README.md#demo) · [Installation](#install-or-upgrade) · [Multiple terminals](#working-with-multiple-terminals) · [Quick ask](#choose-a-quick-ask-model) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
+[Try the demo](https://watsonryan.github.io/Bindy/) · [Installation](#install-or-upgrade) · [Multiple terminals](#working-with-multiple-terminals) · [Quick ask](#choose-a-quick-ask-model) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
 
 ## Try the offline demo
 
@@ -16,14 +16,22 @@ Choose one installation and keep it in a stable location. Hooks point to a speci
 
 The beta cask targets Apple silicon Macs running macOS 13 or later. It uses an ad-hoc signature and lacks Apple notarization. If macOS blocks the app, keep [macOS security protections](https://support.apple.com/en-us/102445) enabled. You can run from reviewed source or wait for a notarized release.
 
-Install from the custom tap
+Review the [cask](https://github.com/watsonryan/homebrew-bindy/blob/main/Casks/bindy.rb) first. If you trust it, use the following commands. On older Homebrew versions without `brew trust`, omit the middle line.
 
 ```sh
+brew tap watsonryan/bindy
+brew trust --cask watsonryan/bindy/bindy
 brew install --cask watsonryan/bindy/bindy
+```
+
+The cask includes `bindyctl`. For Codex, install the CLI, sign in and run
+
+```sh
+bindyctl setup install codex
 bindyctl start
 ```
 
-The cask supplies `bindyctl`. Install and sign in to the provider CLI you plan to use. To connect Codex, run `bindyctl setup install codex` and follow the [verification steps](#check-codex). For a later cask update, quit Bindy and run `brew upgrade --cask watsonryan/bindy/bindy`.
+Restart Codex and follow the [verification steps](#check-codex). For a later cask update, quit Bindy and run `brew upgrade --cask watsonryan/bindy/bindy`.
 
 ### From source
 

@@ -16,7 +16,7 @@ Tested on 26 December 2026, Apple silicon, macOS 15.7.3, one display, iTerm2 3.7
 
 The macOS Settings test exercised all themes, accents, animation, idle visibility, refresh and persistence. It tested cancel, installation, mode changes and removal for both providers with a temporary home directory. Claude review ran against a synthetic hook, private socket and real Electron controls. No model or reviewed command ran in that test. Live Claude Code review remains unverified.
 
-On Apple silicon the packaged archive passed checksum, deep signature, architecture, icon and license checks. The bundled CLI installed and removed temporary hooks. A hidden Electron harness loaded the extracted main process, preload and renderer. The ad-hoc signature has no Apple notarization. Homebrew parsed the generated cask locally. A fresh download, install from a public tap and GitHub-hosted workflows remain to be tested.
+On Apple silicon the packaged archive passed checksum, deep signature, architecture, icon and license checks. The bundled CLI installed and removed temporary hooks. A hidden Electron harness loaded the extracted main process, preload and renderer. The ad-hoc signature has no Apple notarization. The hosted release workflow passed. All 35 runtime source files in the downloaded ZIP matched the local checkout. Homebrew resolved the public cask, passed an install dry run and fetched a byte-identical ZIP using a disposable trust store. Clean-machine installation and Gatekeeper behavior remain unverified.
 
 ## Hidden resident benchmark
 
