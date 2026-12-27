@@ -81,7 +81,6 @@ function normalize(provider, e, env = process.env, time = Date.now()) {
     text = e.text;
   } else switch (e.hook_event_name) {
     case 'UserPromptSubmit':
-      if (provider !== 'codex') return null;
       kind = 'watch'; // The prompt itself must never enter the FIFO.
       break;
     case 'PreToolUse': {
@@ -100,6 +99,11 @@ function normalize(provider, e, env = process.env, time = Date.now()) {
       // Deliberately avoid transmitting raw commands, patches and tool arguments.
       text = clean(input.description, 200) || (tool ? 'Review the ' + tool + ' request in your terminal.' : '');
       break;
+    case 'StopFailure':
+      if (provider !== 'claude') return null;
+      kind = 'done';
+      text = 'Claude Code reported an error. Check the terminal for details.';
+      break;
     case 'Stop': {
       const last = typeof e.last_assistant_message === 'string' ? e.last_assistant_message.trim() : '';
       guessed = /[?？][\s"'’”)*_\x60]*$/.test(last);
@@ -115,13 +119,15 @@ function normalize(provider, e, env = process.env, time = Date.now()) {
   // Keep separate tabs distinct if a provider omits session_id. The fallback
   // identifier is hashed only and cannot direct an application to a tab.
   const id = typeof e.session_id === 'string' && e.session_id;
-  const tab = route.term && (route.target || env.TERM_SESSION_ID || env.GHOSTTY_SURFACE_ID || env.WEZTERM_PANE);
+  const specific = route.target!=='local' && !route.target?.startsWith('code:') && route.target;
+  const tab = route.term && (specific || env.TERM_SESSION_ID || env.GHOSTTY_SURFACE_ID || env.WEZTERM_PANE || route.target);
   const group = info.projectId || info.project;
   const key = digest([provider, app, id || (tab ? [group, tab] : group)], 10);
   const hidden = env.BINDY_PRIVATE === '1';
   if (hidden) delete route.target;
   const event = { provider, app, kind, ...(hidden ? {project:''} : info), key, text:hidden ? '' : clean(text, 208),
     guessed, time, ...route };
+  if (provider === 'claude' && e.hook_event_name === 'StopFailure') event.failed = true;
   // PermissionRequest often omits a call ID. A turn ID can span several
   // unrelated requests and would incorrectly collapse them into one.
   const call = e.hook_event_name === 'Elicitation' ? e.elicitation_id : e.tool_use_id;
@@ -147,6 +153,7 @@ function validate(x) {
     guessed:x.guessed === true, text:clean(x.text,208),
     term:typeof x.term === 'string' && Object.hasOwn(terminals,x.term) ? x.term : '' };
   if (['codex', 'claude', 'api'].includes(x.provider)) event.provider = x.provider;
+  if (event.provider === 'claude' && event.kind === 'done' && x.failed === true) event.failed = true;
   if (typeof x.projectId === 'string' && /^[a-f0-9]{16}$/.test(x.projectId)) event.projectId = x.projectId;
   if (typeof x.call === 'string' && /^[a-f0-9]{12}$/.test(x.call)) event.call = x.call;
   if (event.provider==='codex' && event.kind==='approval' && typeof x.previewKey==='string' &&

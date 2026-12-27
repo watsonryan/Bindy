@@ -14,7 +14,7 @@ function createFocusGate({probe,deliver}) {
     }
     if (!enabled || !canTarget(event)) return deliver(event,false);
     const {provider,term,projectId,target} = event;
-    const key = JSON.stringify([provider,projectId,target]);
+    const key = JSON.stringify([provider,term,projectId,target]);
     let check = checks.get(key);
     if (!check) {
       // Limit simultaneous system queries during bursts. Uncertain alerts

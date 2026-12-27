@@ -47,7 +47,7 @@ try {
     }],
     extendInfo:{
       LSUIElement:true,
-      NSAppleEventsUsageDescription:'Bindy uses window and pane IDs to show an iTerm tab or silence alerts for the focused pane when you enable that setting.'
+      NSAppleEventsUsageDescription:'Bindy uses iTerm, Terminal or Ghostty to show the originating pane and, if enabled, silence alerts from the focused pane.'
     },
     // osx-sign reads runtime options per file. Ad-hoc binaries lack a Team ID,
     // so library validation would prevent them loading their own framework.

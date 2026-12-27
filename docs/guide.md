@@ -1,8 +1,8 @@
 # Bindy user guide
 
-Bindy runs on your desktop alongside your coding CLI. A terminal alert belongs to the session that raised it. **Quick ask** starts a separate conversation.
+Bindy keeps track of your AI coding sessions, tells you when you're needed, and takes you straight back to the right terminal. A terminal alert belongs to the session that raised it. **Quick ask** starts a separate conversation.
 
-[Try the demo](https://watsonryan.github.io/Bindy/) · [Installation](#install-or-upgrade) · [Codex alerts](#check-codex) · [Multiple terminals](#working-with-multiple-terminals) · [Quick ask](#choose-a-quick-ask-model) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
+[Try the demo](https://watsonryan.github.io/Bindy/) · [Installation](#install-or-upgrade) · [Codex alerts](#check-codex) · [Multiple terminals](#working-with-multiple-terminals) · [Shortcuts](#keyboard-shortcuts) · [Quick ask](#choose-a-quick-ask-model) · [Notifications](#notifications) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
 
 ## Try the offline demo
 
@@ -37,7 +37,13 @@ npm run background
 
 ### Connect a terminal
 
-Open **Settings & hook status…** from the glasses menu or click the gear. Choose **Setup**. In older versions, look for **Terminal hooks**.
+Start with **Welcome to Bindy** on first launch. To reopen the guide, click the gear or open **Settings & hook status…** from the glasses menu, then choose **Setup → Setup guide**.
+
+1. Check for **Listener ready**. Bindy looks for common terminal installations and checks whether it can find Codex and Claude Code. Finding an app doesn’t establish a connection. Choose the CLI you use.
+2. Install the hooks for that CLI and review them in the terminal. You decide which hooks to trust. Choose **Check again** if the status is out of date.
+3. Keep the guide open while you ask that CLI to reply with “OK.” Look for **Codex alert received** or **Claude Code alert received** in the guide. A silenced alert still counts. **Test pop-up** only checks the desktop preview.
+
+Choose **All providers** to manage both connections.
 
 - **Codex** offers **Install** for a new connection or **Repair** for an incomplete setup. [Review the alerts you want in Codex](#check-codex).
 - **Claude Code** offers **Install alerts** for notifications. **Enable replies** opts in to reviewing supported questions and Bash commands. A waiting hook can pause Claude Code for up to 55 seconds. **Use alerts only** turns replies back off.
@@ -63,9 +69,9 @@ After command-line setup, choose **Setup → Reload open chats** for Codex. Rest
 2. Click **Copy /hooks**. Paste or type `/hooks` at the Codex prompt and press **Enter**. If the event is empty, [reload the open chats](#troubleshooting).
 3. Use the arrow keys to highlight **Stop**. Press **Enter** to see its commands, then highlight **Bindy · Turn finished**. Bindy keeps older entries in place, so yours may say **Unnamed hook · new**.
 4. Read the whole command. It should run your Node executable or Bindy’s `bindy-node`, point to this installation’s `bin/notify.cjs` and end with `codex --bindy-hook-v2`. If you recognize the command, press **t** while that entry is highlighted. If it’s already trusted but disabled, press **Space** to enable it.
-5. Press **Esc** twice. Ask Codex to “Reply with OK.” Bindy should pop up as soon as Codex finishes that turn. You can leave the terminal open.
+5. Press **Esc** twice. Ask Codex to “Reply with OK.” Look for the alert in the guide or in **Notification history**. If you’ve enabled focused-pane silence, switch away from the terminal before Codex finishes to see a pop-up.
 
-Return to the **Setup** tab or window to refresh the status, or click **Check again**. If **Turn finished** is ready, you can leave the other three off. **Test pop-up** shows a local example. A real Codex reply checks the full connection. If you see an alert in [Notification history](#notifications) but missed the pop-up, check Do Not Disturb, snooze and project mutes.
+Return to the **Setup** tab or window to refresh the status, or click **Check again**. If **Turn finished** is ready, you can leave the other three off. **Test pop-up** shows a local example. A real Codex reply checks the full connection. If you see an alert in [Notification history](#notifications) but missed the pop-up, check Do Not Disturb, snooze, project mutes, focused-pane silence and the minimum task duration.
 
 <img src="assets/setup.png" width="420" alt="Bindy Setup showing the Stop instructions and all four Codex alerts awaiting review">
 
@@ -98,7 +104,36 @@ The paperclip header reports connection status. **Interactive** indicates an act
 
 Codex replies need a terminal connected to the [shared app server](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md). An embedded server can still send notifications. If the socket is unavailable, check that the terminal and Bindy use the same account and `CODEX_HOME`. Inspect `codex app-server daemon --help`. On supported installations, `codex app-server daemon start` starts the shared service. Reopen Codex after starting it. A client launched with `--no-daemon` cannot join that server. Bindy leaves daemon management to you.
 
+## Replying to a question
+
+Open the question card in the popup or choose **Sessions → Needs you → Review**. Check the project and chat, then pick an option or enter a custom response where offered. Quick ask always opens a separate conversation.
+
+- **Send reply** answers a pending request. Bindy checks the original thread and request before sending.
+- **Send to active turn** appears when Codex sends a supported asynchronous question over a verified live connection. Bindy sends the question and your answer together as an ordinary chat message using [turn steering](https://developers.openai.com/codex/app-server/). The destination includes the original thread and active turn. A terminal question may still be visible after your message is accepted.
+- **Start new turn** is for a possible question at the end of an idle, verified Codex conversation. It starts another model turn.
+- **Terminal only** means Bindy has a preview, the connection is missing, or the prompt cannot be handled safely in the popup. Use the terminal button. After a Bindy restart, send your next prompt in the terminal to reestablish the connection.
+
+If you see a delivery warning, check the terminal before sending again. Bindy never retries your response automatically.
+
+## Keyboard shortcuts
+
+| Glasses menu | macOS | Linux | Action |
+| --- | --- | --- | --- |
+| **Quick ask** | ⌘⇧Space | Ctrl+Shift+Space | Open an independent chat. |
+| **Jump to latest request** | ⌘⇧Enter | Ctrl+Shift+Enter | Find the newest pending question or approval. |
+| **Sessions…** | ⌘⇧B | Ctrl+Shift+B | See active and recent coding sessions. |
+
+Open **Settings → General** and click the key combination beside an action to change it. Hold Command, Control or Option on macOS, or Ctrl or Alt on Linux, and press a letter, digit, Enter or Space. You can add Shift. Escape cancels recording. Choose **Off** to release a shortcut, **Set keys** to record another or **↺** to restore the default. The glasses menu still works with shortcuts off.
+
+If a combination is unavailable, Bindy keeps the previous working one. A conflict at launch appears under the affected action in Settings. The `BINDY_SHORTCUT` environment variable overrides only Quick ask. Unset it and restart Bindy to edit that shortcut in Settings.
+
 ## Working with multiple terminals
+
+Open **Sessions…** and search for a project or agent. Select **Needs you** to see questions and approvals, then choose **Review** on a row to open that request. Filter by **Working** or **Finished** to check progress. Bindy builds this list from events received while it runs. Durations, file counts and test results appear when available. Bindy keeps up to 64 sessions in memory and clears them when you quit. After 30 minutes with no updates, an unconfirmed working session becomes **Unknown** and unanswered previews expire from this list. Live requests remain until they close.
+
+**Jump to latest request** tries to bring forward the terminal with the newest pending question or approval. If there’s no pending request or Bindy can’t confirm the destination, it opens **Sessions** with an explanation. Jumping never sends an answer or approval.
+
+On macOS, see [Terminal support](terminals.md) for iTerm2, Terminal, Ghostty, WezTerm, tmux and the optional VS Code extension. The destination in the button label tells you whether Bindy can target a specific tab or pane.
 
 | Control | What happens |
 | --- | --- |
@@ -110,7 +145,7 @@ Codex replies need a terminal connected to the [shared app server](https://githu
 | **Use terminal** | Release a waiting Claude Code hook without sending a decision. |
 | **Later** | Leave the request pending. With several cards, return to the inbox. Otherwise fold the bubble. The original request can still expire. |
 | **Original chat** or **Show** | Inspect a Codex thread ID or copy its resume command. Choose **Show iTerm tab** to jump across macOS Spaces. **Show iTerm** without “tab” can only bring the application forward. |
-| Escape, paperclip, **×** | Escape folds the bubble. Click the clip to toggle it, drag to move it, or click **×** to quit. |
+| Escape, paperclip, **×** | Escape folds the bubble. Click the clip to toggle it, drag to move it, or click **×** to fold it. To stop the resident, choose **Quit Bindy** in the glasses menu. |
 
 For a local Codex alert, **Show iTerm tab** may ask for macOS Automation access to iTerm. When you click, Bindy compares the saved pane ID with iTerm and checks the terminal devices and working directories of foreground Codex clients. This helps when the [shared Codex server gives hooks an old terminal ID](https://github.com/openai/codex/issues/64518). Bindy reads no terminal text and sends no keystrokes.
 
@@ -136,23 +171,35 @@ Quick ask starts in `~/.bindy/quick`. Codex requests a read-only shell sandbox b
 
 Open **Notification history** from the glasses menu or choose **Settings → Notifications**. Bindy remembers the last 50 questions, approval requests and completions in memory, including silenced alerts. Approval details stay out of history. Quitting Bindy clears history. **Clear history** leaves outstanding requests and project mutes alone.
 
-On macOS, turn on **Silence alerts for the focused iTerm pane** to skip pop-ups for questions, approvals and finished turns while you’re working in that pane. The setting starts off. History marks these alerts **Focused pane**. Pending Codex requests stay available under **Review alerts**. A waiting Claude Code hook returns control to the terminal. Bindy never answers or approves anything because of focus.
+### Choose when to interrupt
 
-With this option enabled, Bindy checks focus only when an eligible alert arrives. It looks for the selected pane in the frontmost, on-screen iTerm window. For Codex it also checks for a single foreground client in the project directory. If several clients share that folder, access is denied, or the check times out, the pop-up stays enabled. Other notification settings still apply. The focus check never switches windows or reads terminal text. Private mode disables it.
+- **Show completions after** filters successful completions by task duration. Choose **Any duration** (the default), 5, 10, 30 or 60 seconds. History marks filtered completions **Short task**. A failure, question, approval or completion with an unknown duration can still appear. A reported failure shows **Task failed** in history.
+- **Group completions** is on by default. When several sessions finish within about two seconds, the first pop-up appears immediately and updates as more results arrive. Each result still has its own history entry.
+- **Notification sounds** starts with all four sounds muted. Expand it to set individual volumes for completions, questions, approvals and failures. **Preview** plays the sound at your selected level, or 35% for a muted sound, without changing your settings. Sound playback uses `afplay` on macOS and `paplay` on Linux.
+
+### Silence the pane you’re using
+
+On macOS, turn on **Silence alerts for the focused pane** to skip pop-ups for questions, approvals and finished turns while you’re working in that pane. The setting starts off. History marks these alerts **Focused pane**. Pending Codex requests stay available under **Review alerts**. A waiting Claude Code hook returns control to the terminal.
+
+Bindy checks for a focused pane in [supported local terminals](terminals.md). If it can’t confirm a match, the usual notification settings apply. It never reads terminal text, switches windows during a focus check, or answers a request because of focus. Private mode disables the check.
+
+With focused-pane silence on, **Remind me when I leave** can bring back a pending question or approval after you switch away. Choose **Never** (the default), 5, 10, 30 or 60 seconds. Bindy checks periodically while a reminder is pending, so the delay is approximate. Returning to the pane resets the delay. A reminder expires after 30 minutes and never repeats for the same pending alert.
+
+### Pause alerts
 
 - **Mute project** on an alert or history entry silences pop-ups from that exact working folder. Folders that share a name get a short identifying suffix. Symlink aliases and different subfolders are distinct. A local agent that supplies only a project label is grouped by that label.
 - **Do Not Disturb** pauses all new pop-ups until you resume. **Snooze** replaces it with a timer for 15 minutes, 30 minutes, 1 hour or 4 hours. Restarting Bindy keeps the remaining time. **Resume notifications** ends the pause without replaying old alerts. Project mutes remain in force.
 - **Review alerts** opens pending requests. History is read-only. Silencing never accepts or denies an action. For a silenced synchronous Claude hook, Bindy immediately returns control to the terminal.
 
-Bindy saves the timer, Do Not Disturb, the focused-pane preference and muted folder names with hashed identifiers in `~/.bindy/notifications.json`. It saves no alert previews or iTerm pane IDs there. Private mode hides project controls and strips history text and folder names.
+Bindy saves notification timing, sound levels, Do Not Disturb, the focused-pane preference and muted folder names with hashed identifiers in `~/.bindy/notifications.json`. It saves no alert previews or terminal pane IDs there. Private mode hides project controls and strips history text and folder names.
 
 <img src="assets/notifications.png" width="420" alt="Bindy Notifications with snooze, project mutes and a history of silenced alerts">
 
 ## Settings and privacy
 
 - **Appearance.** Choose Auto, Light or Dark and a color for the controls and glasses. Auto follows the system. Turn off **Animate paperclip** for a still companion. Bindy also respects reduced motion.
-- **Hide when idle** is off by default. Turn it on in the glasses menu or Settings to hide the folded clip. Bring Bindy back with Quick ask, the menu or a new alert. The listener stays active. After 15 seconds with an empty inbox, Bindy can release the hidden window and restore a Quick ask draft and chat text from memory. Active work, unresolved alerts, errors, edit mode and very large conversations keep the window loaded. A cold alert can take a fraction of a second longer to appear.
-- **Shortcut and login.** Record a new shortcut or enable **Open at login**. A failed registration keeps the previous working shortcut. Login uses a user LaunchAgent on macOS or an XDG autostart entry on Linux. Disable it before moving or deleting Bindy.
+- **Hide when idle** is off by default. Turn it on in the glasses menu or Settings to hide the folded clip. Bring Bindy back with Quick ask, the menu or a new alert. The listener stays active. After 8 seconds with an empty inbox, Bindy can release the hidden window and restore a Quick ask draft and chat text from memory. Active work, unresolved alerts, errors, edit mode and very large conversations keep the window loaded. A cold alert can take a fraction of a second longer to appear.
+- **General** lets you [customize shortcuts](#keyboard-shortcuts) and enable **Open at login**. Login uses a user LaunchAgent on macOS or an XDG autostart entry on Linux. Disable it before moving or deleting Bindy.
 - **Data.** The local notification pipe carries bounded previews and routing IDs. The prompt-submit hook omits the prompt. Interactive review can expose commands, paths, patches and questions on your desktop. A possible final Codex question triggers a read of the latest turn. Bindy holds the inbox and drafts in memory. There is no offline queue. Your CLI’s network, history and billing policies still apply.
 
 The default state directory is `~/.bindy`. If you set `BINDY_HOME`, keep it consistent across the app and terminals. Quit the running app before trying one of these source launch options.

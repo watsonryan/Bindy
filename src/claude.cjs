@@ -8,7 +8,7 @@ const { isUtf8 } = require('node:buffer');
 const { randomUUID } = require('node:crypto');
 const { stateDir } = require('./pipe.cjs');
 const { normalize } = require('./events.cjs');
-const { origin } = require('./terminal.cjs');
+const { origin, routeEnv } = require('./terminal.cjs');
 const { describe, response, id } = require('./claude-actions.cjs');
 
 const maxBytes = 64 * 1024, budget = 55000, handshake = 1500;
@@ -106,7 +106,7 @@ function createClaude({emit, onObserved, timeoutMs = budget}) {
       const action = describe(event);
       const expires = time + Math.min(budget,timeoutMs);
       if (!action || expires <= now || tickets.size >= 32) return socket.destroy();
-      const hint = normalize('claude',event,{TERM_PROGRAM:route?.term,ITERM_SESSION_ID:route?.target},time);
+      const hint = normalize('claude',event,routeEnv(route),time);
       if (!hint || hint.kind !== action.kind) return socket.destroy();
       socket.setTimeout(0);
       const ticket = randomUUID();

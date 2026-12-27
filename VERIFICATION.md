@@ -1,5 +1,24 @@
 # Bindy verification
 
+## 0.7.0-beta.1
+
+On 27 December 2026, 204 Node tests passed on Apple silicon. The desktop suite covered multiple sessions in one directory, the live question upgrade and explicit send button, grouped and failed turns, settings IPC, first-run setup, shortcut conflicts, hidden window recovery, the Sessions dashboard and the offline demo. The dashboard screenshot uses scripted projects. The Apple silicon archive passed checksum, ad-hoc signature, resource, CLI, hook and hidden renderer checks.
+
+Codex CLI 0.180.0 discovered all four hooks in a disposable profile and reloaded an open test chat. Two independent clients submitted replies to separate threads using a scripted local model. The separate `npm run test:steer` check simulated the incoming asynchronous question because the isolated CLI did not advertise it. The resumed Codex connection accepted the reply for the expected active turn and the local provider received the selected option and custom text. Both reply tests passed three consecutive runs after fixing a test that assumed the terminal always received requests before Bindy.
+
+Native delivery of asynchronous questions from a signed-in session still needs verification. The new terminal integrations were exercised with simulated APIs. The earlier iTerm live test is described below. Check each new terminal on real windows before relying on automatic focus silencing. VS Code has no passive focus check. The app is not notarized.
+
+### Idle resource use
+
+One comparison per version on the same Mac with Electron 45.8.2 and Hide when idle enabled. Run `node test/memory.cjs [path-to-checkout]` from the new checkout to repeat. The test uses a real notification helper, an isolated profile and a hidden window. CPU is sampled over four seconds. The first and second alerts both start a new renderer. Timing ends at DOM update, before final display.
+
+| Version | Initial macOS MEM | After dismissal | Idle summed working set | Idle CPU | First / second hook to DOM |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.4.0-beta.3 | 48.8 MiB | 78.7 MiB | 260.6 MiB | 0.03% | 177 / 214 ms |
+| 0.7.0-beta.1 | 43.1 MiB | 55.9 MiB | 222.4 MiB | 0.01% | 204 / 171 ms |
+
+macOS MEM sums rounded estimates from `top`. Summed working sets count shared pages multiple times. Run-to-run variation matters, especially for startup timing. Idle after dismissal exceeded 50 MiB and both cold starts exceeded 150 ms in this run.
+
 ## 0.4.0-beta.3
 
 On 27 December 2026, all 171 Node tests and the Electron desktop checks passed on Apple silicon. Tests cover hook discovery and reload, duplicate approval previews, stale iTerm session IDs, ambiguous matches, focused panes and off-screen windows.

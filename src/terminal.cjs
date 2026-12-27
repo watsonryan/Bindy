@@ -6,30 +6,79 @@ const terminals = {
   'iTerm.app': ['iTerm', 'com.googlecode.iterm2'],
   vscode: ['VS Code', 'com.microsoft.VSCode'],
   WezTerm: ['WezTerm', 'com.github.wez.wezterm'],
-  ghostty: ['Ghostty', 'com.mitchellh.ghostty']
+  ghostty: ['Ghostty', 'com.mitchellh.ghostty'],
+  tmux: ['tmux', null]
 };
 
 // iTerm2's documented reveal URL accepts the full ITERM_SESSION_ID. Keep the
 // session UUID, since tab or pane indices alone can be reassigned.
 // https://iterm2.com/documentation-url-scheme.html
 const session = /^w\d{1,6}t\d{1,6}p\d{1,6}:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const tmuxTarget = /^tmux:[1-9]\d{0,7}:%\d{1,10}$/;
+const pane = /^(0|[1-9]\d{0,9})$/;
+const extension = /^code:[1-9]\d{0,7}$/;
+const has = term=>typeof term==='string' && Object.hasOwn(terminals,term);
 function canTarget(event) {
-  return event?.term === 'iTerm.app' && typeof event.target === 'string' && session.test(event.target);
+  if (!has(event?.term) || typeof event.target!=='string') return false;
+  const {term,target} = event;
+  if (tmuxTarget.test(target)) return ['tmux','iTerm.app','Apple_Terminal'].includes(term);
+  switch(term) {
+    case 'iTerm.app': return session.test(target);
+    case 'Apple_Terminal':
+    case 'ghostty': return target==='local';
+    case 'WezTerm': return pane.test(target);
+    case 'vscode': return extension.test(target);
+    default: return false;
+  }
 }
 
 function canLocate(event) {
-  return canTarget(event) && event.provider === 'codex' &&
-    typeof event.projectId === 'string' && /^[a-f0-9]{16}$/.test(event.projectId);
+  return canTarget(event) && event.term==='iTerm.app' && session.test(event.target) &&
+    event.provider === 'codex' && typeof event.projectId === 'string' && /^[a-f0-9]{16}$/.test(event.projectId);
+}
+
+function terminalLabel(event) {
+  const term = event?.term;
+  if (!has(term)) return '';
+  if (!canTarget(event)) return term==='tmux' ? '' : terminals[term][0];
+  if (tmuxTarget.test(event.target)) return 'tmux pane';
+  return terminals[term][0] + (term==='vscode' ? ' terminal' :
+    term==='Apple_Terminal' || term==='iTerm.app' ? ' tab' : ' pane');
+}
+
+// Preserve only validated route data for internally reconstructed events.
+const forwarded = Symbol('local route');
+function routeEnv(event) {
+  return {TERM_PROGRAM:event?.term,[forwarded]:canTarget(event) ? event.target : undefined};
 }
 
 function origin(env) {
   const term = env.TERM_PROGRAM;
-  if (typeof term !== 'string' || !Object.hasOwn(terminals, term)) return { term:'' };
-  // Multiplexers and remote shells may inherit stale IDs from other clients.
-  if (env.TMUX || env.TMUX_PANE || env.STY || env.ZELLIJ || env.ZELLIJ_SESSION_NAME ||
-      env.SSH_CONNECTION || env.SSH_TTY) return { term };
-  const route = { term, target:env.ITERM_SESSION_ID };
-  return canTarget(route) ? route : { term };
+  if (Object.hasOwn(env,forwarded)) return env[forwarded] ? {term,target:env[forwarded]} : {term:has(term)?term:''};
+  const plain = {term:has(term) && term!=='tmux' ? term : ''};
+  if (env.STY || env.ZELLIJ || env.ZELLIJ_SESSION_NAME || env.SSH_CONNECTION || env.SSH_TTY) return plain;
+  if (env.TMUX || env.TMUX_PANE) {
+    const m = typeof env.TMUX==='string' && env.TMUX.match(/^\/(?:private\/)?tmp\/tmux-(\d+)\/default,([1-9]\d{0,7}),\d+$/);
+    if (!m || m[1]!==String(process.getuid()) || typeof env.TMUX_PANE!=='string' || !/^%\d{1,10}$/.test(env.TMUX_PANE)) return plain;
+    const host = term==='iTerm.app' || (term==='tmux' && session.test(env.ITERM_SESSION_ID)) ? 'iTerm.app' :
+      term==='Apple_Terminal' ? term : 'tmux';
+    return {term:host,target:'tmux:'+m[2]+':'+env.TMUX_PANE};
+  }
+  let target;
+  if (term==='iTerm.app') target=env.ITERM_SESSION_ID;
+  if (term==='WezTerm') target=env.WEZTERM_PANE;
+  if (term==='vscode' && typeof env.BINDY_VSCODE_PID==='string') target='code:'+env.BINDY_VSCODE_PID;
+  // The marker enables a live lookup, never a tab number or a path from a hook.
+  if ((term==='Apple_Terminal' || term==='ghostty') &&
+      !env.ITERM_SESSION_ID && (!env.TERM_SESSION_ID || /^[a-f0-9-]{36}$/i.test(env.TERM_SESSION_ID))) target='local';
+  return canTarget({term,target}) ? {term,target} : plain;
+}
+
+async function isTerminalFocused(event,{platform=process.platform,exec=execFile}={}) {
+  if (platform!=='darwin' || !canTarget(event)) return false;
+  if (event.term==='iTerm.app' && session.test(event.target))
+    return require('./iterm.cjs').isFocused(event,exec);
+  return (await require('./terminal-adapters.cjs').route(event,exec,false))==='focused';
 }
 
 // Launch Services can accept the reveal URL while iTerm stays in the background.
@@ -63,6 +112,9 @@ async function showTerminal(event, { platform = process.platform, exec = execFil
   if (platform !== 'darwin' || typeof term !== 'string' || !Object.hasOwn(terminals, term)) return false;
   if (canLocate(event))
     return require('./iterm.cjs').reveal(event, exec);
+  if (canTarget(event) && !(term==='iTerm.app' && session.test(event.target)))
+    return require('./terminal-adapters.cjs').route(event,exec,true);
+  if (!terminals[term][1]) return false;
   const args = ['-b', terminals[term][1]];
   const open = argv => new Promise(resolve => {
     exec('/usr/bin/open', argv, { timeout:4000 }, error => resolve(!error));
@@ -76,4 +128,4 @@ async function showTerminal(event, { platform = process.platform, exec = execFil
   });
 }
 
-module.exports = { terminals, origin, canTarget, canLocate, showTerminal };
+module.exports = { terminals, origin, routeEnv, canTarget, canLocate, terminalLabel, isTerminalFocused, showTerminal };

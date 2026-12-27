@@ -4,6 +4,7 @@
 const { randomUUID, createHash } = require('node:crypto');
 const { describe, answer, safeText } = require('./decisions.cjs');
 const { callDigest, normalize, projectInfo } = require('./events.cjs');
+const { routeEnv } = require('./terminal.cjs');
 const { version } = require('../package.json');
 
 const isId = id => Number.isSafeInteger(id) || (typeof id === 'string' && id.length > 0 && id.length < 512);
@@ -12,28 +13,49 @@ const useTerminal = 'This request is no longer available. Check the original ter
 const fail = message => ({ok:false, error:message});
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 * 1000,
+function createLive({ openCodex, emit, onState, onSession, rpcMs = 5000, idleMs = 30 * 60 * 1000,
   confirmMs = 15000, fallbackMs = 900 }) {
   const links = new Map(), tickets = new Map();
   // Async Codex questions are completed agent messages. They have no
-  // pending answer RPC. A call ID lets the hook and live message coalesce.
+  // pending answer RPC. Only a verified live message can offer to send
+  // ordinary user text to the same active turn.
   const previews = new Set();
-  function asyncAlert(hint) {
+  function asyncAlert(hint,upgrade=false) {
     if (hint.call) {
       const id = JSON.stringify([hint.threadId,hint.turnId,hint.call]);
-      if (previews.has(id)) return;
+      if (previews.has(id)) {
+        if (!upgrade) return;
+        hint.upgrade = true;
+      }
       if (previews.size >= 256) previews.delete(previews.values().next().value);
       previews.add(id);
     }
     emit(hint);
   }
-  function agentQuestions(link,item) {
+  function agentQuestions(link,item,live=false) {
     if (typeof item.id !== 'string' || !isId(item.id) || !Array.isArray(item.questions)) return;
     const notice = normalize('codex',{
       hook_event_name:'PreToolUse',tool_name:'request_user_input_async',tool_use_id:item.id,
       tool_input:{questions:item.questions},session_id:link.id,turn_id:link.turn,cwd:link.cwd
-    },{TERM_PROGRAM:link.hint.term,ITERM_SESSION_ID:link.hint.target});
-    if (notice?.text && notice.threadId === link.id) asyncAlert(notice);
+    },routeEnv(link.hint));
+    if (!notice?.text || notice.threadId !== link.id) return;
+    if (!live || !link.active || link.stopTurn === link.turn || link.steers.size >= 32)
+      return asyncAlert(notice);
+    // Adapt the declared async schema to the existing question validator.
+    // Missing titles, sensitive input, unknown fields and unsupported shapes
+    // leave the passive preview intact. Never use raw agent message text.
+    const questions = [];
+    if (item.questions.length > 3) return asyncAlert(notice);
+    for (const q of item.questions) {
+      if (!q || Object.keys(q).some(k=>!['title','options'].includes(k)) ||
+          (q.options != null && (!Array.isArray(q.options) || q.options.length > 12))) return asyncAlert(notice);
+      questions.push({id:'async-'+(questions.length+1),question:q.title,isOther:true,
+        options:(q.options ?? []).map(label=>({label}))});
+    }
+    const params = {threadId:link.id,turnId:link.turn,itemId:item.id,questions};
+    const action = describe('item/tool/requestUserInput',params);
+    if (!action) return asyncAlert(notice);
+    card(link,{turn:link.turn,steer:params,notice},{...action,steer:true});
   }
   function state(detail) {
     onState?.({active:[...links.values()].filter(l => l.ready).length, detail});
@@ -41,7 +63,8 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
   function remove(rec, reason, receipt = 'uncertain') {
     if (!rec || !tickets.delete(rec.ticket)) return;
     clearTimeout(rec.timer);
-    if (rec.follow) rec.link.follow = null;
+    if (rec.steer) rec.link.steers.delete(rec.steer.itemId);
+    else if (rec.follow) rec.link.follow = null;
     else {
       rec.link.requests.delete(rec.rpc.id);
       rec.link.resolved.add(rec.rpc.id);
@@ -74,7 +97,7 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     if (links.get(link.id) === link) links.delete(link.id);
     clearTimeout(link.idle);
     clearHints(link, fallback);
-    for (const rec of [...link.requests.values(), link.follow]) remove(rec, reason);
+    for (const rec of [...link.requests.values(), ...link.steers.values(), link.follow]) remove(rec, reason);
     for (const call of link.calls.values()) call.reject(Error(reason));
     link.calls.clear();
     try { link.ws.close(); } catch {}
@@ -135,6 +158,10 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     rec.link = link;
     rec.action = action;
     tickets.set(ticket, rec);
+    if (rec.steer) {
+      link.steers.set(rec.steer.itemId,rec);
+      return asyncAlert({...rec.notice,ticket,action,label:link.label},true);
+    }
     if (rec.follow) link.follow = rec;
     else link.requests.set(rec.rpc.id, rec);
     const event = {
@@ -152,6 +179,7 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
   }
   function retireTurn(link, turn, why, keepProse = false) {
     for (const r of link.requests.values()) if (r.turn === turn) remove(r,why);
+    for (const r of link.steers.values()) if (r.turn === turn) remove(r,why);
     // turn/started can arrive before the reply to our own turn/start.
     // A submitted follow-up is locked until its RPC settles.
     if (link.follow?.turn === turn && !link.follow.sent) remove(link.follow,why);
@@ -161,6 +189,29 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
       clearHints(link,false,keepProse);
     }
     link.finished.add(turn);
+  }
+  function turnEvent(link,kind) {
+    return {app:'Codex',provider:'codex',kind,threadId:link.id,turnId:link.turn,key:link.hint.key,
+      ...link.projectInfo,term:link.hint.term,target:link.hint.target,label:link.label,time:Date.now()};
+  }
+  function finish(link,turn) {
+    link.active = false;
+    const event = {...turnEvent(link,'ended'),status:turn.status};
+    if (Number.isSafeInteger(turn.durationMs) && turn.durationMs >= 0) event.durationMs = turn.durationMs;
+    if (link.files?.size) event.stats = {files:link.files.size};
+    if (turn.status === 'failed' && link.stopTurn !== link.turn) {
+      link.reportedFailure = link.turn;
+      emit({...event,kind:'done',failed:true,text:'Codex reported an error. Check the terminal for details.'});
+    } else onSession?.(event);
+  }
+  function recordChanges(link,item) {
+    if (!link.files || item.status !== 'completed' || !Array.isArray(item.changes)) return;
+    for (const change of item.changes) {
+      if (typeof change?.path !== 'string' || !change.path) { link.files = null; return; }
+      link.files.add(createHash('sha256').update(change.path).digest('hex'));
+      // Omit a count rather than report a truncated total.
+      if (link.files.size > 512) { link.files = null; return; }
+    }
   }
   function incoming(link, m) {
     const p = m.params;
@@ -175,25 +226,34 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     }
     if (m.method === 'thread/closed' || m.method === 'thread/archived' || m.method === 'thread/deleted')
       return closeLink(link,'Thread closed',false);
-    if (m.method === 'turn/started' && p.turn?.id) {
-      if (link.turn !== p.turn.id && !link.finished.has(p.turn.id)) {
+    if (m.method === 'turn/started' && p.turn?.id && !link.finished.has(p.turn.id)) {
+      link.active = true;
+      if (link.turn !== p.turn.id) {
         retireTurn(link,link.turn,'A new turn started');
         link.turn = p.turn.id;
         if (link.nextHint?.turnId === link.turn) link.hint = link.nextHint;
         link.nextHint = null;
         link.seen.clear();
+        link.files = new Set();
+        onSession?.(turnEvent(link,'watch'));
       }
       return;
     }
     if (m.method === 'turn/completed') {
       if (!p.turn?.id || link.finished.has(p.turn.id)) return;
+      if (p.turn.id === link.turn) finish(link,p.turn);
       retireTurn(link,p.turn.id,'Turn ended',true);
       if (p.turn?.id === link.turn) touch(link, 60000);
       return;
     }
     if (p.turnId !== link.turn || link.finished.has(p.turnId)) return;
-    if (m.method === 'item/completed' && p.item?.type === 'agentMessage' && p.item.delivery === 'async')
-      agentQuestions(link,p.item);
+    if ((m.method === 'item/started' || m.method === 'item/completed') && p.item?.type === 'userMessage') {
+      for (const rec of link.steers.values()) if (!rec.sent) remove(rec,'The chat changed');
+    }
+    if (m.method === 'item/completed' && !link.completed.has(p.item?.id)) {
+      if (p.item?.type === 'agentMessage' && p.item.delivery === 'async') agentQuestions(link,p.item,true);
+      if (p.item?.type === 'fileChange') recordChanges(link,p.item);
+    }
     if (m.method === 'item/started' && ['fileChange','commandExecution'].includes(p.item?.type)) {
       if (link.items.size >= 100) link.items.delete(link.items.keys().next().value);
       link.items.set(p.item.id,p.item);
@@ -274,6 +334,7 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     }
     if (link.closed) return;
     const joined = verify(link,result?.thread);
+    link.active = joined.status?.type === 'active';
     link.autoReview = ['auto_review','guardian_subagent'].includes(result.approvalsReviewer);
     link.cwd = joined.cwd ?? thread.cwd;
     link.projectInfo = projectInfo(link.cwd);
@@ -294,7 +355,7 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
       return null;
     }
     const link = { id:hint.threadId, turn:hint.turnId, hint, ws, requests:new Map(), calls:new Map(),
-      items:new Map(), seen:new Set(), pending:new Map(), completed:new Set(),
+      items:new Map(), seen:new Set(), pending:new Map(), completed:new Set(), steers:new Map(), files:new Set(),
       resolved:new Set(), finished, waiting:[] };
     links.set(link.id,link);
     touch(link);
@@ -373,6 +434,16 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
       if (link.finished.has(hint.turnId) && !hint.guessed && hint.kind !== 'done') return;
       touch(link);
       if (hint.kind === 'watch') link.hint = hint;
+      if (hint.kind === 'done' || hint.guessed) {
+        if (link.reportedFailure === hint.turnId) return;
+        link.stopTurn = hint.turnId;
+        // Stop can arrive before the server's turn/completed event.
+        for (const rec of link.steers.values()) {
+          if (rec.turn===hint.turnId && !rec.sent) remove(rec,'Turn ended');
+        }
+        if (link.files?.size) hint.stats = {files:link.files.size};
+        if (link.label) hint.label = link.label;
+      }
     }
     if (hint.kind === 'watch') return;
     if (link && hint.guessed) { void followUp(link,hint); return; }
@@ -397,7 +468,21 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     if (!rec || rec.sent || rec.sending || rec.link.closed || rec.link.turn !== rec.turn) return fail(useTerminal);
     const {link} = rec;
     try {
-      if (rec.follow) {
+      if (rec.steer) {
+        if (!link.active || link.steers.get(rec.steer.itemId) !== rec) return fail(useTerminal);
+        // Validate against the verified options and IDs. Send ordinary text,
+        // without the user_note markers used by structured RPC responses.
+        answer('item/tool/requestUserInput',rec.steer,null,input);
+        const text = rec.steer.questions.map(q=>{
+          const a = input.answers.find(x=>x.id===q.id);
+          return [q.question,q.options[a.choice]?.label,a.text?.trim()].filter(Boolean).join('\n');
+        }).join('\n\n');
+        rec.sent = true;
+        const accepted = await call(link,'turn/steer',{threadId:link.id,expectedTurnId:rec.turn,
+          input:[{type:'text',text,text_elements:[]}]});
+        if (accepted?.turnId !== rec.turn || tickets.get(ticket) !== rec) throw Error(useTerminal);
+        remove(rec,'Reply submitted','submitted');
+      } else if (rec.follow) {
         const a = input?.answers;
         const text = a?.[0]?.text;
         if (!Array.isArray(a) || a.length !== 1 || a[0]?.id !== 'follow' ||

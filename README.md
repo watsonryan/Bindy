@@ -1,18 +1,27 @@
 # Bindy
 
-Bindy is a desktop paperclip for **Codex and Claude Code**. It pops up when a terminal finishes a turn, asks a question or needs approval. See which session needs you, then reply in the bubble or return to that terminal.
+Bindy keeps track of your AI coding sessions, tells you when you're needed, and takes you straight back to the right terminal.
+
+A desktop paperclip for **Codex and Claude Code**. See what’s running across projects, answer supported questions, and review approvals without hunting through terminal tabs.
 
 [Try the interactive demo](https://watsonryan.github.io/Bindy/) · [User guide](docs/guide.md) · [Claude Code setup](docs/claude.md) · [MIT license](LICENSE)
 
 [![Bindy showing a terminal question and a command review](docs/assets/bindy.gif)](https://watsonryan.github.io/Bindy/)
 
-[Download the interactive demo](https://github.com/watsonryan/Bindy/releases/download/v0.4.0-beta.3/Bindy-Interactive.html) or open [ui/index.html](ui/index.html) in a local checkout. Switch between the two simulated terminals while drafting a reply. The demo uses scripted conversations and runs no commands.
+[Download the interactive demo](https://github.com/watsonryan/Bindy/releases/download/v0.7.0-beta.1/Bindy-Interactive.html) or open [ui/index.html](ui/index.html) in a local checkout. Switch between the two simulated terminals while drafting a reply. The demo uses scripted conversations and runs no commands.
+
+## Find the session that needs you
+
+Press **⌘⇧B** for Sessions. Choose **Needs you** to review pending requests, or press **⌘⇧Enter** to jump to the latest one. On Linux, use Ctrl in place of ⌘ to open Sessions. [Customize the shortcuts](docs/guide.md#keyboard-shortcuts).
+
+<img src="docs/assets/sessions.png" width="612" alt="Sessions dashboard with example Codex and Claude Code projects, a question, an approval, a working turn and a finished turn">
 
 ## Everyday use
 
 - **Two terminals, one folder.** Click the bell to choose a session by name and short ID. Each pending question keeps its own draft.
-- **Jump back to iTerm.** Click **Show iTerm tab** on a Codex alert to return to a pane across full-screen macOS Spaces. [How Bindy finds the tab](docs/guide.md#working-with-multiple-terminals).
-- **Skip pop-ups while you’re there.** In [Settings → Notifications](docs/guide.md#notifications), turn on **Silence alerts for the focused iTerm pane**. Questions, approvals and completions from other panes still pop up.
+- **Return to your terminal.** Bindy supports iTerm2 across full-screen macOS Spaces, Terminal, Ghostty, WezTerm, tmux and VS Code. [Check which destinations support exact selection](docs/terminals.md).
+- **Answer in the popup.** Choose an option or type your own reply. **Send reply** answers a live request. **Send to active turn** sends a chat message for a verified Codex question. [How replies work](docs/guide.md#replying-to-a-question).
+- **Skip pop-ups while you’re there.** In [Settings → Notifications](docs/guide.md#notifications), turn on **Silence alerts for the focused pane**. You can ask for a reminder when you leave, group finished tasks, skip short completions and set a separate sound for each alert type.
 - **Review before approving.** Inspect commands, working directories, permissions and available patches. Cards marked **Terminal only** need an answer in the CLI.
 - **Quick ask.** Press **⌘⇧Space** on macOS or **Ctrl+Shift+Space** on Linux for a separate conversation with your installed CLI.
 - **Pause alerts.** Snooze pop-ups for 15 minutes to 4 hours or turn on Do Not Disturb. [Notification history](docs/guide.md#notifications) shows missed alerts and lets you mute a noisy project.
@@ -22,7 +31,7 @@ Bindy is a desktop paperclip for **Codex and Claude Code**. It pops up when a te
 
 The Homebrew package targets **Apple silicon on macOS 13 or later**. This beta has an ad-hoc signature only and lacks Apple notarization. If macOS blocks the package, leave its protections enabled and use the [source instructions](docs/guide.md#from-source) or wait for a notarized release.
 
-Install from the [Homebrew tap](https://github.com/watsonryan/homebrew-bindy) or download the [Apple silicon prerelease](https://github.com/watsonryan/Bindy/releases/tag/v0.4.0-beta.3).
+Install from the [Homebrew tap](https://github.com/watsonryan/homebrew-bindy) or download the [Apple silicon prerelease](https://github.com/watsonryan/Bindy/releases/tag/v0.7.0-beta.1).
 
 Review the [cask](https://github.com/watsonryan/homebrew-bindy/blob/main/Casks/bindy.rb) first. If you trust it, use the following commands. On older Homebrew versions without `brew trust`, omit the middle line.
 
@@ -34,7 +43,7 @@ brew install --cask watsonryan/bindy/bindy
 
 ## Get an alert when Codex finishes
 
-1. With the Codex CLI installed, open Bindy. Click the glasses in the menu bar and choose **Set up Codex alerts…** or **Settings & hook status… → Setup**. If the hooks are missing, click **Install** beside Codex.
+1. With the Codex CLI installed, open Bindy and choose Codex in the setup guide. To return later, click the glasses in the menu bar and choose **Set up Codex alerts…** or **Settings & hook status… → Setup**. If the hooks are missing, click **Install** beside Codex.
 2. Click **Copy /hooks**. Paste it at the Codex prompt and press **Enter**. If you see “No hooks installed for this event,” click **Reload open chats** in Bindy, close the old menu with **Esc** and reopen `/hooks`.
 3. Select **Stop** and press **Enter**. Highlight **Bindy · Turn finished**. Older installs may say **Unnamed hook · new**. Check that the command runs your copy of Bindy’s `bin/notify.cjs` and ends in `codex --bindy-hook-v2`. Press **t** on that entry to trust it.
 4. Press **Esc** twice and ask Codex to “Reply with OK.” Bindy should pop up when the reply finishes. **Test pop-up** shows a local example only.

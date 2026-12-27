@@ -1,5 +1,7 @@
 # Review Claude Code requests in Bindy
 
+**Upgrading from 0.4** · Existing alerts and reviews still work. To track working sessions and failures, reinstall your existing mode with `bindyctl setup install claude` or `bindyctl setup install claude-interactive`, then restart Claude Code. This adds UserPromptSubmit and StopFailure. Bindy discards the prompt text.
+
 Interactive review is optional. Use Claude Code 2.1.335 or newer on macOS or Linux for the [Interrupt hook](https://code.claude.com/docs/en/hooks#interrupt). You can keep using your normal terminal and project.
 
 ## Enable review

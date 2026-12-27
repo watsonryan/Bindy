@@ -1,0 +1,11 @@
+{
+  "name": "bindy-terminal",
+  "displayName": "Bindy Terminal",
+  "publisher": "bindy-local",
+  "version": "0.1.0",
+  "description": "Let Bindy reveal a matching local integrated terminal on macOS.",
+  "engines": { "vscode": "^1.85.0" },
+  "extensionKind": ["ui"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.cjs"
+}

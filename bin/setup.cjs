@@ -83,9 +83,9 @@ function plan(provider, action, env = process.env, review = false) {
     Array.isArray(groups) && groups.some(g=>Array.isArray(g?.hooks) &&
       g.hooks.some(h=>owned(h,provider) && h.command.endsWith('--bindy-claude-review')))) : review);
   const events = {
-    PermissionRequest: null, Stop: null, ...(codex && { UserPromptSubmit: null }),
+    PermissionRequest: null, Stop: null, UserPromptSubmit: null,
     PreToolUse: codex ? '(^|.*[.:/_])request_user_input(_async)?$' : '^AskUserQuestion$',
-    ...(!codex && { Elicitation: null }), ...(interactive && { Interrupt:null, SessionEnd:null })
+    ...(!codex && { Elicitation: null, StopFailure: null }), ...(interactive && { Interrupt:null, SessionEnd:null })
   };
   const runtime=interpreter();
   if (action==='install' && !runtime) throw Error('Node executable not found. Run setup from a terminal.');
@@ -138,7 +138,9 @@ function plan(provider, action, env = process.env, review = false) {
   }
   if (Object.keys(hooks).length) data.hooks = hooks;
   else if (found) delete data.hooks;
-  const complete = found === Object.keys(events).length && matches.size === found;
+  // Older Claude installations can still review requests without turn tracking.
+  const legacyClaude = !codex && !matches.has('UserPromptSubmit') && !matches.has('StopFailure');
+  const complete = found === Object.keys(events).length - (legacyClaude ? 2 : 0) && matches.size === found;
   const configured = !found ? 'absent' : complete && validCommand(recorded, provider) ? 'installed' : 'partial';
   const changed = before !== JSON.stringify(data);
   return { provider, file, source, configured, interactive, changed, data, events, command:recorded,

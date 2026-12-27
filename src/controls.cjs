@@ -1,5 +1,7 @@
 'use strict';
 const { BrowserWindow, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, nativeTheme, app } = require('electron');
+const fs = require('node:fs');
+const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const { reloadCodex } = require('./reload.cjs');
@@ -35,9 +37,30 @@ function glasses(mac) {
   return image;
 }
 
-function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, appearance, onAppearance, refreshClaude, onCodexStatus, notifications }) {
+// Check for common terminal installations on demand. Never open apps or
+// query window contents during onboarding.
+function detectedTerminals() {
+  const found = new Set();
+  if (process.platform === 'darwin') {
+    const folders = ['/Applications', path.join(os.homedir(),'Applications'), '/System/Applications/Utilities'];
+    for (const [app,name] of [['iTerm','iTerm2'],['Ghostty','Ghostty'],['WezTerm','WezTerm'],
+      ['Terminal','Terminal'],['Visual Studio Code','VS Code']]) {
+      if (folders.some(dir=>fs.existsSync(path.join(dir,app+'.app')))) found.add(name);
+    }
+  }
+  const dirs = [...(process.env.PATH || '').split(path.delimiter),'/opt/homebrew/bin','/usr/local/bin','/usr/bin'];
+  for (const [command,name] of [['tmux','tmux'],['ghostty','Ghostty'],['wezterm','WezTerm'],['code','VS Code']]) {
+    if (dirs.some(dir=>path.isAbsolute(dir) && fs.existsSync(path.join(dir,command)))) found.add(name);
+  }
+  return [...found];
+}
+
+function controls({ keys, quickAsk, onDashboard, onJump, onAlerts, onKey, online, initialConnection, appearance, onAppearance, refreshClaude, onCodexStatus, notifications }) {
   const mac = process.platform === 'darwin';
   const file = path.join(__dirname,'../ui/settings.html');
+  const shortcuts = {quick:keys};
+  if (onJump) shortcuts.jump = keys.addAction('jump',onJump);
+  if (onDashboard) shortcuts.dashboard = keys.addAction('dashboard',onDashboard);
   let panel, tray, count = 0, probe, connection=initialConnection;
   let tab='general', quiet;
   const seen = { codex:null, claude:null };
@@ -48,11 +71,13 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
     let login = false, loginError = '';
     try { login = getLogin(); } catch(e) { loginError = e.message; }
     return { mac, login, loginError, canManageHooks:true, canReloadCodex:true, appearance:appearance.get(), registered:keys.registered, shortcut:keys.shortcut,
+      shortcuts:Object.fromEntries(Object.entries(shortcuts).map(([name,{shortcut,standard,registered}])=>
+        [name,{shortcut,standard,registered}])),
       override:!!process.env.BINDY_SHORTCUT, standard:DEFAULT, online, connection, seen:{...seen},
       private:process.env.BINDY_PRIVATE === '1' };
   }
   function openSettings(section) {
-    tab=section==='notifications' || section==='setup' ? section : 'general';
+    tab=['notifications','setup','welcome'].includes(section) ? section : 'general';
     if (panel && !panel.isDestroyed()) {
       send('settings-tab',tab);
       panel.show(); panel.focus();
@@ -84,7 +109,8 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
     tray.setToolTip(['Bindy',pause,count && count+' pending'].filter(Boolean).join(' · '));
     tray.setContextMenu(Menu.buildFromTemplate([
       { label:{interactive:'Interactive',alerts:'Notifications only',offline:'Alerts offline'}[connection.state], enabled:false },
-      { label:'Set up Codex alerts…', click:()=>openSettings('setup') },
+      ...(onDashboard ? [{ label:'Sessions…', click:()=>onDashboard() }] : []),
+      ...(onJump ? [{ label:'Jump to latest request', click:()=>onJump() }] : []),
       { label:'Quick ask', click:quickAsk },
       { label:count ? 'Review alerts ('+count+')' : 'No pending alerts', enabled:!!count, click:onAlerts },
       { label:'Notification history…', click:()=>openSettings('notifications') },
@@ -101,6 +127,7 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
         try { saveAppearance({...appearance.get(),hideIdle:item.checked}); }
         catch(e) { menu(); dialog.showErrorBox('Could not save Bindy settings',e.message); }
       } },
+      { label:'Set up Codex alerts…', click:()=>openSettings('setup') },
       { label:'Settings & hook status…', click:openSettings },
       { label:'Quit Bindy', click:()=>app.quit() }
     ]));
@@ -172,6 +199,14 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
     },
     state:()=>({...status(),tab,notifications:notifications.snapshot()}),
     notifications:change=>{ notifications.change(change); },
+    terminals:detectedTerminals,
+    previewSound:async request=>{
+      const {kind, volume}=request || {};
+      if (!['done','question','approval','failed'].includes(kind) ||
+          !Number.isInteger(volume) || volume<1 || volume>100) throw Error('Choose a sound and preview volume.');
+      if (!await require('./sounds.cjs').play(kind,volume))
+        throw Error('Couldn’t play the preview. Check your audio output.');
+    },
     appearance:saveAppearance,
     providers:() => {
       if (!probe) probe=getStatus().then(info=>{
@@ -181,9 +216,12 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
       return probe;
     },
     shortcut:next => {
-      keys.change(next);
+      // Preserve the original Quick ask IPC contract for older settings panels.
+      const {name,value} = typeof next === 'string' ? {name:'quick',value:next} : next || {};
+      if (typeof name!=='string' || !Object.hasOwn(shortcuts,name)) throw Error('Unknown shortcut.');
+      shortcuts[name].change(value);
       const state=status();
-      onKey({registered:state.registered, shortcut:state.shortcut});
+      if (name==='quick') onKey({registered:state.registered, shortcut:state.shortcut});
       return state;
     },
     login:enabled => {
@@ -218,12 +256,14 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
       if (Number.isInteger(n) && n>=0 && n<=1024 && n!==count) { count=n; menu(); }
     },
     observed(event) {
-      if (event.kind==='watch') return;
+      if (!['question','approval','done'].includes(event.kind)) return;
       if (event.provider !== 'codex' && event.provider !== 'claude') return;
       seen[event.provider] = { kind:event.kind, time:Date.now() };
-      send('observed',{...seen});
+      send('observed',{...seen,provider:event.provider});
     },
     dispose() {
+      shortcuts.jump?.dispose();
+      shortcuts.dashboard?.dispose();
       tray?.destroy();
       tray=null;
       for (const name of Object.keys(handlers)) ipcMain.removeHandler('preferences-'+name);

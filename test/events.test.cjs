@@ -263,7 +263,11 @@ test('only Codex hooks convey routing identities, private mode drops both thread
   assert.equal(e.turnId, watch.turn_id);
   assert.deepEqual(validate(JSON.parse(packet(e))), e);
   assert.doesNotMatch(packet(e).toString(), /private|forward/);
-  assert.equal(normalize('claude', watch, {}), null);
+  const claude = normalize('claude', {...watch,attachments:[{file_path:'/private/example'}]}, {});
+  assert.equal(claude.kind,'watch');
+  assert.equal(claude.threadId,undefined);
+  assert.equal(claude.turnId,undefined);
+  assert.doesNotMatch(packet(claude).toString(),/private|forward|attachment|0199a/);
   assert.equal(normalize('api', {kind:'watch'}, {}), null);
   const hidden = normalize('codex', { ...watch, ...approval, session_id:watch.session_id }, { BINDY_PRIVATE:'1' });
   assert.equal(hidden.threadId, undefined);
@@ -388,4 +392,17 @@ test('a burst of repeated terminal-only approvals gets one alert per command, ch
   assert.equal(allow(hint({tool_use_id:'call-two'}),3000),true);
   assert.equal(allow(hint({tool_use_id:'call-one'}),3001),false);
   assert.equal(allow(sample,65000),true);
+});
+
+test('Claude failure is explicit without copying raw error details',()=>{
+  const failed={...common,hook_event_name:'StopFailure',error:'api_error',
+    error_details:'private details',last_assistant_message:'private reason?'};
+  const alert=validate(JSON.parse(packet(normalize('claude',failed,{}))));
+  assert.equal(alert.kind,'done');
+  assert.equal(alert.failed,true);
+  assert.equal(alert.guessed,false);
+  assert.doesNotMatch(JSON.stringify(alert),/private|api_error/);
+  assert.equal(normalize('codex',failed,{}),null);
+  assert.equal(validate({...alert,failed:'yes'}).failed,undefined);
+  assert.equal(validate({...alert,kind:'question'}).failed,undefined);
 });

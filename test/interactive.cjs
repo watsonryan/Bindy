@@ -30,7 +30,7 @@ if (!process.versions.electron) {
   const A = '0199a213-81c0-7800-8aa1-bbab2a035a53';
   const B = '0199a213-81c0-7800-8aa1-bbab2a035a54';
   const cwd = '/work/mission', turnId = 't1';
-  const sockets = new Map(), replies = [], methods = [];
+  const sockets = new Map(), replies = [], methods = [], steers = [];
   const resolve = (threadId,requestId) => sockets.get(threadId).receive({
     method:'serverRequest/resolved',params:{threadId,requestId}
   });
@@ -68,6 +68,10 @@ if (!process.versions.electron) {
           if (m.method === 'thread/resume') { socket.thread = id; sockets.set(id,socket); }
           break;
         }
+        case 'turn/steer':
+          steers.push({thread:socket.thread,...m.params});
+          result = {turnId:m.params.expectedTurnId};
+          break;
         case 'thread/unsubscribe': result = {status:'unsubscribed'}; break;
         default: return;
       }
@@ -122,6 +126,30 @@ if (!process.versions.electron) {
         }
         await sleep(1050);
         assert(await exec('compact && notices.length===0'),'Automatic review must never open the paperclip');
+        // A hook alone can only preview an async question. Its verified live
+        // counterpart upgrades the same card and requires an explicit send.
+        const questions=[{title:'Which orbit?',options:['LEO','GEO']}];
+        assert(send(normalize('codex',{hook_event_name:'PreToolUse',session_id:A,turn_id:turnId,cwd,
+          tool_name:'request_user_input_async',tool_use_id:'ask',tool_input:{questions}})));
+        await show('#notice');
+        assert(!await visible('#replySubmit'));
+        sockets.get(A).receive({method:'item/completed',params:{threadId:A,turnId,
+          item:{type:'agentMessage',delivery:'async',id:'ask',text:'Ignored raw message',questions}}});
+        await show('#replySubmit');
+        assert.equal(await exec("notices.length"),1);
+        assert.equal(await exec("$('replySubmit').innerText"),'Send to active turn');
+        await click('.choiceOption');
+        await type('Circular, please.');
+        assert.deepEqual(steers,[]);
+        await click('#replySubmit');
+        await until(()=>steers.length===1,'one active-turn message');
+        assert.equal(steers[0].thread,A);
+        assert.equal(steers[0].threadId,A);
+        assert.equal(steers[0].expectedTurnId,turnId);
+        assert.match(steers[0].input[0].text,/Which orbit\?[\s\S]*LEO[\s\S]*Circular, please\./);
+        await until(async()=>!await visible('#replySubmit'),'steer acknowledgement');
+        await click('#dismiss');
+        await until(()=>exec('compact && notices.length===0'),'empty inbox');
         sockets.get(A).receive({id:17,method:'item/tool/requestUserInput',
           params:{threadId:A,turnId,itemId:'q',isBlocking:true,questions:[
             {id:'x',question:'Which frame?',header:'Frame',isSecret:false,isOther:true,
@@ -194,7 +222,8 @@ if (!process.versions.electron) {
         assert.equal(await exec("$('prompt').value"),'My unsent draft');
         await show('#deliveryWarning');
         assert.equal(replies.length,4);
-        assert(!methods.some(m => /^(thread\/(start|fork|queue)|turn\/(start|steer))/.test(m)));
+        assert.equal(steers.length,1);
+        assert(!methods.some(m => /^(thread\/(start|fork|queue)|turn\/start)/.test(m)));
         console.log('Interactive routing passed. Two threads, one project and overlapping request IDs.');
         app.quit();
       } catch (error) { console.error(error); app.exit(1); }

@@ -29,6 +29,11 @@ function inspect(dir, env) {
   const contents = path.join(bundle,'Contents');
   const resources = path.join(contents,'Resources');
   const app = path.join(resources,'app');
+  for (const file of ['src/dashboard.cjs','src/dashboard-preload.cjs','ui/dashboard.html','ui/dashboard.js',
+    'ui/dashboard.css','src/terminal-window.js','src/vscode-bridge/extension.cjs',
+    ...['approval','done','question','failed'].map(k=>'src/tones/'+k+'.wav')]) {
+    assert.equal(digest(path.join(app,file)),digest(path.join(root,file)),file);
+  }
   const plist = file => JSON.parse(run('/usr/bin/plutil',['-convert','json','-o','-',file]));
   const info = plist(path.join(contents, 'Info.plist'));
   assert.equal(info.CFBundleIdentifier, 'app.bindy.desktop');

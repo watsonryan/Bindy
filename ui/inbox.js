@@ -42,7 +42,7 @@ class Inbox {
       kind:'done', time:event.time, uncertain, text:event.reason,
       receipt: uncertain ? 'Delivery uncertain.' : !event.sent ? 'Request closed.' :
         event.receipt === 'forwarded' ? 'Reply sent to hook.' :
-        event.receipt === 'submitted' ? 'New turn submitted.' : 'Request resolved.'};
+        event.receipt === 'submitted' ? (old.action?.steer ? 'Sent to active turn.' : 'New turn submitted.') : 'Request resolved.'};
     if (this.add(receipt)) return receipt;
   }
 

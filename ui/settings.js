@@ -14,13 +14,35 @@ function label(key) {
   if (!state.mac) return key.replace('CommandOrControl','Ctrl');
   return key.replace('CommandOrControl+','⌘').replace('Control+','⌃').replace('Alt+','⌥').replace('Shift+','⇧');
 }
+const keyRows={
+  quick:{record:$('record'),off:$('off'),reset:$('reset'),help:$('keyhelp')},
+  jump:{record:$('jumpRecord'),off:$('jumpOff'),reset:$('jumpReset'),help:$('jumpHelp')},
+  dashboard:{record:$('dashboardRecord'),off:$('dashboardOff'),reset:$('dashboardReset'),help:$('dashboardHelp')}
+};
+function binding(name) {
+  return state.shortcuts?.[name] || (name==='quick' ? state : null);
+}
 function showKey() {
-  $('record').textContent=recording ? 'Press keys…' : label(state.shortcut);
-  $('record').classList.toggle('recording',recording);
-  $('record').disabled=$('reset').disabled=state.override;
-  $('keyhelp').textContent = state.override ? (state.registered ? 'Set by BINDY_SHORTCUT.' : 'BINDY_SHORTCUT unavailable.')
-    : recording ? 'Use a modifier and a letter, digit or Space.'
-    : state.registered ? 'Click the shortcut to change it.' : 'Shortcut unavailable. Choose another.';
+  for (const [name,{record,off,reset,help}] of Object.entries(keyRows)) {
+    const key=binding(name), active=recording===name;
+    record.closest('.row').hidden=!key;
+    if (!key) continue;
+    const locked=name==='quick' && state.override;
+    const combo=key.shortcut ? label(key.shortcut) : 'Set keys';
+    record.textContent=active?'Press keys…':combo;
+    record.title='Change shortcut · '+combo;
+    record.setAttribute('aria-description',active?'Press a modifier and a key.':combo);
+    record.classList.toggle('recording',active);
+    record.setAttribute('aria-pressed',String(active));
+    record.disabled=reset.disabled=locked;
+    off.disabled=locked || !key.shortcut;
+    help.textContent = locked ? (key.registered ? 'Set by BINDY_SHORTCUT.' : 'BINDY_SHORTCUT unavailable.')
+      : active ? 'Use a modifier and a letter, digit, Enter or Space.'
+      : !key.shortcut ? 'Shortcut off. Use the menu bar.'
+      : !key.registered ? 'Shortcut unavailable. Choose another.'
+      : name==='quick' ? 'Ask a separate question.'
+      : name==='jump' ? 'Find the newest pending request.' : 'See active and recent sessions.';
+  }
 }
 function observed(seen) {
   for (const name of ['codex','claude']) {
@@ -116,6 +138,72 @@ function showGuide(info) {
   }
 }
 
+// Track real deliveries during this guide visit. A previous session, a
+// permissions check, and a local preview cannot complete this step.
+let providers, chosen;
+const verified=new Set();
+const cliButtons={codex:$('welcomeCodex'),claude:$('welcomeClaude')};
+function showWelcome() {
+  if ($('welcome').hidden) return;
+  $('welcomeListener').textContent=state.online?'Listener ready':'Listener offline';
+  if (providers && !chosen) chosen=!providers.codex.path && providers.claude.path?'claude':'codex';
+  for (const [name,button] of Object.entries(cliButtons)) {
+    const info=providers?.[name], selected=(chosen || 'codex')===name;
+    button.setAttribute('aria-pressed',String(selected));
+    button.querySelector('small').textContent=!info?'Checking…':info.path?'Detected':'Not found';
+    $(name).hidden=!selected;
+  }
+  const info=providers?.[chosen];
+  if (!info) return;
+  const codex=chosen==='codex', name=codex?'Codex':'Claude Code';
+  const connected=state.online && info.configured==='installed' && verified.has(chosen);
+  $('welcomeStep').dataset.verified=String(connected);
+  let title, hint;
+  if (!state.online) {
+    title='Restart Bindy to receive alerts';
+    hint='Bindy couldn’t start its local listener.';
+  } else if (connected) {
+    title=name+' alert received';
+    hint='You’re connected. Choose Done to return to work, or connect another CLI.';
+  } else if (!info.path) {
+    title='1 · Install '+name+' first';
+    hint='If you already have it, check your PATH. Choose Check again when the CLI is available.';
+  } else if (info.configured!=='installed') {
+    title='1 · Connect '+name;
+    hint=!state.canManageHooks?'Run setup for '+name+' in your terminal.'
+      : info.configured==='unknown'?'Bindy couldn’t read the hook settings. Check the CLI configuration, then choose Check again.'
+      : info.configured==='partial' && codex?'Choose Repair below to restore missing or outdated hooks.'
+      : 'Choose '+(codex?'Install':'Install alerts')+' below. Review the change before Bindy updates your settings.';
+  } else if (codex && info.trust!=='trusted' && !info.checks?.some(h=>h.event==='Stop' && h.enabled && h.trust==='trusted')) {
+    title='2 · Review your Codex hooks';
+    hint='Start with Stop for completion alerts. If /hooks is empty, reload Codex below or start a new chat. Then choose Check again.';
+  } else if (!codex && info.trust==='disabled') {
+    title='2 · Enable hooks in Claude Code';
+    hint='Claude Code currently disables hooks. Review your settings and choose Check again.';
+  } else {
+    title=(codex?'3':'2')+' · Try a prompt';
+    hint=(codex?'':'Restart Claude Code and review /hooks. ')+'Try a short prompt in '+name+'. We’ll confirm delivery here, even if pop-ups are silenced.';
+  }
+  $('welcomeTitle').textContent=title;
+  $('welcomeHint').textContent=hint;
+}
+function setWelcome(open) {
+  $('welcome').hidden=!open;
+  $('guide').textContent=open?'All providers':'Setup guide';
+  $('guide').setAttribute('aria-expanded',String(open));
+  if (!open) {
+    $('codex').hidden=$('claude').hidden=false;
+    return;
+  }
+  chosen=undefined;
+  verified.clear();
+  showWelcome();
+}
+for (const [name,button] of Object.entries(cliButtons)) {
+  button.onclick=()=>{ chosen=name; showWelcome(); };
+}
+$('guide').onclick=()=>selectTab($('welcome').hidden?'welcome':'setup');
+
 let copyTimer, previewTimer;
 $('copyHooks').onclick=async()=>{
   try {
@@ -130,7 +218,7 @@ $('testPopup').onclick=async()=>{
   clearTimeout(previewTimer);
   try {
     await api.testPopup();
-    $('testResult').textContent='Sample sent. Try a real Codex prompt to check alerts.';
+    $('testResult').textContent='Sample sent. Try a real prompt to check alerts.';
   } catch (e) { $('testResult').textContent=e.message; }
   finally {
     previewTimer=setTimeout(()=>{
@@ -152,6 +240,7 @@ $('providers').onclick=async event=>{
     const result=$(event.target.closest('#codex')?'codexResult':'hookResult');
     result.textContent=request==='reloadCodex'?'Reloading Codex settings…':'';
     result.textContent=await api.hooks(request);
+    if (result.textContent && request!=='reloadCodex') verified.delete(event.target.closest('#codex')?'codex':'claude');
     await refresh();
   } catch(e) { $('codexResult').textContent=''; error(e.message); }
   finally { lockHooks(false); }
@@ -161,7 +250,14 @@ async function refresh() {
   lockHooks(true);
   $('refresh').textContent='Checking…';
   try {
+    if (!$('welcome').hidden) {
+      api.terminals().then(names=>{
+        $('welcomeTerminals').textContent=names.length?'Found '+names.join(', '):'No terminal detected';
+      }).catch(()=>{ $('welcomeTerminals').textContent='Terminal detection unavailable'; });
+    }
     const statuses=await api.providers();
+    providers=statuses;
+    showWelcome();
     for (const [name,info] of Object.entries(statuses)) {
       const row=$(name), installed=info.configured==='installed';
       row.querySelector('b span').textContent=info.version||(!info.path?'CLI not found':'');
@@ -189,37 +285,46 @@ async function refresh() {
   } catch(e) { error(e.message); }
   finally { lockHooks(false); $('refresh').textContent='Check again'; }
 }
-async function change(next) {
+async function change(name,value) {
   recording=false;
   showKey();
-  try { render(await api.shortcut(next)); } catch(e) { error(e.message); }
+  try { render(await api.shortcut(name==='quick'?value:{name,value})); }
+  catch(e) { error(e.message); }
 }
-$('record').onclick=()=>{ recording=!recording; error(); showKey(); };
-$('record').onblur=()=>{ if (recording) { recording=false; showKey(); } };
-$('record').onkeydown=e=>{
-  if (!recording || e.key==='Tab') return;
-  e.preventDefault(); e.stopPropagation();
-  if (e.key==='Escape') { recording=false; showKey(); return; }
-  if (e.repeat || e.isComposing || ['Meta','Shift','Control','Alt'].includes(e.key)) return;
-  const key=e.code==='Space'?'Space':e.code.match(/^(?:Key|Digit)([A-Z0-9])$/)?.[1];
-  const mods=[];
-  if (state.mac ? e.metaKey : e.ctrlKey) mods.push('CommandOrControl');
-  if (state.mac && e.ctrlKey) mods.push('Control');
-  if (e.altKey) mods.push('Alt');
-  if (!key || !mods.length) { error('Hold '+(state.mac?'Command, Option or Control':'Control or Alt')+' with a letter, digit or Space.'); return; }
-  if (e.shiftKey) mods.push('Shift');
-  change([...mods,key].join('+'));
-};
+for (const [name,{record,off,reset}] of Object.entries(keyRows)) {
+  off.onclick=()=>change(name,'');
+  reset.onclick=()=>change(name,binding(name).standard);
+  record.onclick=()=>{ recording=recording===name?false:name; error(); showKey(); };
+  record.onblur=()=>{ if (recording===name) { recording=false; showKey(); } };
+  record.onkeydown=e=>{
+    if (recording!==name || e.key==='Tab') return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key==='Escape') { recording=false; showKey(); return; }
+    if (e.repeat || e.isComposing || ['Meta','Shift','Control','Alt'].includes(e.key)) return;
+    const key=['Space','Enter'].includes(e.code)?e.code:e.code.match(/^(?:Key|Digit)([A-Z0-9])$/)?.[1];
+    const mods=[];
+    if (state.mac ? e.metaKey : e.ctrlKey) mods.push('CommandOrControl');
+    if (state.mac && e.ctrlKey) mods.push('Control');
+    if (e.altKey) mods.push('Alt');
+    if (!key || !mods.length) {
+      error('Hold '+(state.mac?'Command, Option or Control':'Control or Alt')+' with a letter, digit, Enter or Space.');
+      return;
+    }
+    if (e.shiftKey) mods.push('Shift');
+    change(name,[...mods,key].join('+'));
+  };
+}
 $('login').onchange=async()=>{
   const desired=$('login').checked;
   $('login').disabled=true;
   try { render(await api.login(desired)); } catch(e) { render(state); error(e.message); }
 };
-$('reset').onclick=()=>change(state.standard);
 $('done').onclick=()=>api.close();
 $('refresh').onclick=refresh;
 const tabs=['general','setup','notifications'];
 function selectTab(tab) {
+  setWelcome(tab==='welcome');
+  if (tab==='welcome') tab='setup';
   if (!tabs.includes(tab) || (tab==='notifications' && !notificationState)) tab='general';
   for (const section of tabs) {
     const active=section===tab;
@@ -261,8 +366,8 @@ function element(tag,cls,text) {
 }
 function historyRow(entry) {
   const li=document.createElement('li');
-  const [symbol,label]=kinds[entry.kind];
-  const icon=element('span','kind '+entry.kind,symbol);
+  const [symbol,label]=entry.failed ? ['×','Task failed'] : kinds[entry.kind];
+  const icon=element('span','kind '+(entry.failed?'failed':entry.kind),symbol);
   icon.setAttribute('aria-hidden','true');
   const body=element('div','entry','');
   const top=element('div','row','');
@@ -273,7 +378,7 @@ function historyRow(entry) {
   when.title=stamp.toLocaleString();
   top.append(element('b','',label),when);
   const meta=element('div','meta',entry.app);
-  if (entry.silenced) meta.append(element('span','quiet',entry.focused?'Focused pane':'Silenced'));
+  if (entry.silenced) meta.append(element('span','quiet',entry.focused?'Focused pane':entry.short?'Short task':'Silenced'));
   body.append(top,meta);
   if (entry.text) body.append(element('p','',entry.text));
   const project=element('div','row project','');
@@ -306,6 +411,47 @@ function updateRows(list,items,create,update) {
   }
   for (const row of kept.values()) row.remove();
 }
+const soundNames={done:'Completion',question:'Question',approval:'Approval',failed:'Failure'};
+for (const [kind,name] of Object.entries(soundNames)) {
+  const row=element('div','sound','');
+  const label=element('label','',name);
+  const input=document.createElement('input');
+  input.type='range';
+  input.min='0'; input.max='100';
+  label.htmlFor=input.id='sound-'+kind;
+  const output=element('output','','');
+  output.setAttribute('for',input.id);
+  input.oninput=()=>{
+    output.textContent=Number(input.value)?input.value+'%':'Muted';
+    input.setAttribute('aria-valuetext',output.textContent);
+  };
+  input.onchange=()=>updateNotifications({type:'sound',kind,volume:Number(input.value)});
+  const preview=element('button','','Preview');
+  preview.dataset.preview=kind;
+  preview.setAttribute('aria-label','Preview '+name.toLowerCase()+' sound');
+  preview.onclick=async()=>{
+    error();
+    preview.disabled=true;
+    try { await api.previewSound({kind,volume:Number(input.value)||35}); }
+    catch(e) { error(e.message); }
+    finally { preview.disabled=false; }
+  };
+  row.append(label,input,output,preview);
+  $('sounds').append(row);
+}
+function showSounds(sounds) {
+  $('soundControls').hidden=!sounds || !api.previewSound;
+  if ($('soundControls').hidden) return;
+  let count=0;
+  for (const kind of Object.keys(soundNames)) {
+    const input=$('sound-'+kind);
+    if (sounds[kind]) count++;
+    if (input.matches(':active')) continue;
+    input.value=sounds[kind] || 0;
+    input.oninput();
+  }
+  $('soundSummary').textContent=count?count+' enabled':'All muted';
+}
 function showNotifications(value) {
   notificationState=value;
   const {dnd,until,muted,history}=value;
@@ -316,6 +462,13 @@ function showNotifications(value) {
   $('dnd').checked=dnd;
   $('quietFocused').closest('label').hidden=!state.mac || value.private || value.quietFocused===undefined;
   $('quietFocused').checked=!!value.quietFocused;
+  $('remindSeconds').closest('label').hidden=$('quietFocused').closest('label').hidden ||
+    !value.quietFocused || value.remindSeconds===undefined;
+  $('remindSeconds').value=value.remindSeconds ?? 0;
+  $('timing').hidden=value.minimumSeconds===undefined;
+  $('minimumSeconds').value=value.minimumSeconds ?? 0;
+  $('groupCompletions').checked=!!value.groupCompletions;
+  showSounds(value.sounds);
   $('paused').hidden=!dnd && !until;
   pill($('quietStatus'),dnd?'Paused':until?'Snoozed until '+clock.format(until):'On',dnd || until?'warn':'ok');
   $('total').textContent=history.length || '';
@@ -346,8 +499,7 @@ function showNotifications(value) {
 }
 async function updateNotifications(request) {
   if (changing) {
-    $('dnd').checked=notificationState.dnd;
-    $('quietFocused').checked=!!notificationState.quietFocused;
+    showNotifications(notificationState);
     return;
   }
   changing=true;
@@ -364,6 +516,10 @@ async function updateNotifications(request) {
     $('notifications').removeAttribute('aria-busy');
   }
 }
+for (const type of ['minimumSeconds','remindSeconds']) {
+  $(type).onchange=()=>updateNotifications({type,value:Number($(type).value)});
+}
+$('groupCompletions').onchange=()=>updateNotifications({type:'groupCompletions',value:$('groupCompletions').checked});
 $('dnd').onchange=()=>updateNotifications({type:'dnd',enabled:$('dnd').checked});
 $('quietFocused').onchange=()=>updateNotifications({type:'quietFocused',enabled:$('quietFocused').checked});
 $('notifications').onclick=e=>{
@@ -378,7 +534,15 @@ api.appearanceUpdated?.(appearance=>{
   if (state) { state.appearance=appearance; showAppearance(appearance); }
 });
 api.connection(showConnection);
-api.observed(observed);
+api.observed(({provider,...seen})=>{
+  if (!state) return;
+  state.seen=seen;
+  observed(seen);
+  if (!$('welcome').hidden && provider) {
+    verified.add(provider);
+    showWelcome();
+  }
+});
 api.state().then(({tab,notifications,...next})=>{
   render(next);
   if (notifications) showNotifications(notifications);

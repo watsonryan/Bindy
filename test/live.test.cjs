@@ -37,7 +37,7 @@ async function until(predicate, label) {
 }
 
 function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 'cli', originator,
-  sessionId, resumeSource, approvalsReviewer, resumeDelayMs, pages, confirmMs, fallbackMs, earlyStart} = {}) {
+  sessionId, resumeSource, approvalsReviewer, resumeDelayMs, pages, confirmMs, fallbackMs, earlyStart, onSession, steer, wrongTurn} = {}) {
   const sockets = [], events = [], methods = [], turns = [], states = [];
   const last = {id:'t1',status:'completed',items:[
     {type:'agentMessage',text:'I need your preference.\nWhich step?',phase:'final_answer'}
@@ -72,6 +72,11 @@ function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 
           break;
         }
         case 'thread/turns/list': result = {data:[last],nextCursor:null}; break;
+        case 'turn/steer':
+          assert(steer);
+          turns.push(m.params);
+          result = {turnId:wrongTurn?'other':m.params.expectedTurnId};
+          break;
         case 'turn/start':
           turns.push(m.params);
           result = {turn:{id:'t2',status:'inProgress'}};
@@ -92,10 +97,10 @@ function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 
     process.nextTick(() => socket.emit('open'));
     return socket;
   }
-  const live = createLive({ openCodex, emit:e => events.push(e), onState:s => states.push(s), confirmMs, fallbackMs });
+  const live = createLive({ openCodex, onSession, emit:e => events.push(e), onState:s => states.push(s), confirmMs, fallbackMs });
   t.after(() => {
     live.close();
-    for (const method of methods.filter(m => !(follow && m === 'turn/start')))
+    for (const method of methods.filter(m => !(follow && m === 'turn/start') && !(steer && m === 'turn/steer')))
       assert.doesNotMatch(method,/^(thread\/(start|fork|queue)|turn\/(start|steer))/, 'structured replies never start new work');
   });
   async function attach(id) {
@@ -430,18 +435,25 @@ test('async agent questions and their hook coalesce by call and turn even on imm
   a.receive(message('first'));
   a.receive(message('second'));
   hook('second');
-  assert.equal(events.length,2);
+  assert.equal(events.length,3);
+  assert.equal(events[0].call,events[1].call); // live upgrade
+  assert.equal(events[1].upgrade,true);
+  assert(!events[2].upgrade);
   a.receive(message('third'));
   a.receive(message('third'));
   a.receive(message('sensitive',[{title:'Your password?'}]));
   a.receive({...message('other'),params:{...message('other').params,threadId:B}});
   hook('fourth');
   a.receive({method:'turn/completed',params:{threadId:A,turn:{id:'t1'}}});
-  assert.equal(new Set(events.map(e=>e.call)).size,4);
-  assert.equal(events.length,4);
-  for (const e of events) {
+  const questionsShown=events.filter(e=>e.kind==='question');
+  assert.equal(new Set(questionsShown.map(e=>e.call)).size,4);
+  assert.equal(questionsShown.length,5);
+  assert.equal(questionsShown.filter(e=>e.action?.steer).length,3);
+  assert.equal(events.filter(e=>e.kind==='closed').length,3);
+  for (const e of questionsShown) {
     assert.equal(e.text,'1. Which frame? · 2. Which date?');
-    assert(!e.ticket && !e.action && e.asyncQuestion);
+    assert(e.asyncQuestion);
+    if(e.ticket) assert.equal((await live.submit(e.ticket,answer)).ok,false);
   }
 });
 
@@ -521,4 +533,104 @@ test('a slow handshake does not let passive auto-review hooks beat the reviewer 
   live.hook(passiveApproval());
   await sleep(95);
   assert.equal(events.length,0);
+});
+
+const asyncMessage = (questions=[{title:'Which frame?',options:['ICRF','ITRF']},{title:'Which date?',options:null}]) =>
+  ({method:'item/completed',params:{threadId:A,turnId:'t1',
+    item:{id:'ask',type:'agentMessage',delivery:'async',questions,text:'raw item text'}}});
+const asyncAnswers={answers:[{id:'async-1',choice:1,text:''},{id:'async-2',choice:null,text:'Thursday'}]};
+test('explicit replies to async questions steer the originating active turn exactly once',async t=>{
+  const {live,attach,events,turns}=fixture(t,{steer:true});
+  const a=await attach(A);
+  a.receive(asyncMessage());
+  const e=events[0];
+  assert(e.ticket && e.asyncQuestion && e.action.steer);
+  assert(e.action.questions.every(q=>q.allowText && !q.requiresChoice));
+  assert.equal(e.action.questions[0].options[1].label,'ITRF');
+  assert.doesNotMatch(JSON.stringify(e),/raw item/);
+  await attach(B); // same folder
+  for(const bad of [answer,{answers:[asyncAnswers.answers[0],{id:'async-2',choice:null,text:'my password'}]}])
+    assert(!(await live.submit(e.ticket,bad)).ok);
+  assert.deepEqual(turns,[]);
+  const first=live.submit(e.ticket,asyncAnswers);
+  assert(!(await live.submit(e.ticket,asyncAnswers)).ok);
+  assert((await first).ok);
+  assert.equal(events.at(-1).receipt,'submitted');
+  assert.equal(turns.length,1);
+  assert.equal(turns[0].expectedTurnId,'t1');
+  assert.equal(turns[0].threadId,A);
+  assert.doesNotMatch(turns[0].input[0].text,/user_note/);
+  assert.match(turns[0].input[0].text,/Which frame\?[\s\S]*ITRF[\s\S]*Which date\?[\s\S]*Thursday/);
+  a.receive(asyncMessage());
+  assert.equal(events.filter(e=>e.kind==='question').length,1);
+});
+test('steering is retired on user input, turn transition or disconnect, and rejected on mismatched confirmation',async t=>{
+  for (const invalidator of ['item/started','item/completed','turn/started','close','mismatch']) {
+    const f=fixture(t,{steer:invalidator==='mismatch',wrongTurn:true});
+    const a=await f.attach(A);
+    a.receive(asyncMessage());
+    const e=f.events[0];
+    assert(e.ticket);
+    if(invalidator==='close') a.close();
+    else if(invalidator!=='mismatch') a.receive({method:invalidator,params:{threadId:A,turnId:'t1',
+      turn:{id:'t2'},item:{id:'typed',type:'userMessage'}}});
+    assert(!(await f.live.submit(e.ticket,asyncAnswers)).ok);
+    assert(f.closed(e.ticket));
+    assert.equal(f.turns.length,invalidator==='mismatch'?1:0);
+    assert.notEqual(f.events.at(-1).receipt,'submitted');
+  }
+});
+test('unknown, secret and malformed async questions never gain a ticket',async t=>{
+  for (const q of [{title:'Token?',isSecret:true},{title:'Your API key?'},{title:'Choose',options:['a','a']},
+                   {title:'Choose',options:['password']},{title:'Choose',options:[{label:'foo'}]}]) {
+    const f=fixture(t);
+    const a=await f.attach(A);
+    a.receive(asyncMessage([q]));
+    assert(!f.events.some(e=>e.ticket));
+  }
+});
+test('live turn metadata records only observed duration, failures and distinct completed file changes',async t=>{
+  const meta=[];
+  const f=fixture(t,{onSession:e=>meta.push(e)});
+  const a=await f.attach(A);
+  const change={type:'fileChange',id:'c',status:'completed',changes:[{path:'/private/1'},{path:'/private/2'}]};
+  for(const item of [change,{...change,id:'d'},{...change,id:'e',status:'failed',changes:[{path:'/private/3'}]}])
+    a.receive({method:'item/completed',params:{threadId:A,turnId:'t1',item}});
+  f.live.hook({...watch(A),kind:'done',text:'Finished.'});
+  assert.equal(f.events[0].stats.files,2);
+  const end=(id,status)=>a.receive({method:'turn/completed',params:{threadId:A,turn:{id,status,durationMs:220,error:{message:'private'}}}});
+  end('t1','completed');
+  assert.equal(meta[0].status,'completed');
+  assert.equal(meta[0].durationMs,220);
+  a.receive({method:'turn/started',params:{threadId:A,turn:{id:'t2'}}});
+  assert.equal(meta[1].kind,'watch');
+  end('t2','failed');
+  end('t2','failed');
+  assert.equal(f.events.length,2);
+  assert.equal(f.events[1].failed,true);
+  assert(!f.events[1].stats);
+  assert.doesNotMatch(JSON.stringify([f.events,meta]),/private/);
+});
+
+test('idle and already stopping threads can preview async items but never steer them',async t=>{
+  for(const follow of [false,true]) {
+    const {live,events,attach}=fixture(t,{follow});
+    const a=await attach(A);
+    if(!follow) live.hook({...watch(A),kind:'done',text:'Done'});
+    a.receive(asyncMessage());
+    assert(events.at(-1).asyncQuestion);
+    assert(!events.at(-1).ticket);
+    assert(!events.at(-1).action);
+  }
+});
+
+test('a matching Stop hook closes the async message before the completion frame arrives',async t=>{
+  const f=fixture(t,{steer:true});
+  const a=await f.attach(A);
+  a.receive(asyncMessage());
+  const {ticket}=f.events[0];
+  f.live.hook({...watch(A),kind:'done',text:'Done'});
+  assert(f.closed(ticket));
+  assert(!(await f.live.submit(ticket,asyncAnswers)).ok);
+  assert.equal(f.turns.length,0);
 });

@@ -4,27 +4,31 @@ const { execFile } = require('node:child_process');
 const { projectInfo } = require('./events.cjs');
 const { canTarget, canLocate } = require('./terminal.cjs');
 
-// Only inspect this user's foreground Codex clients, without arguments,
+// Only inspect this user's foreground agent clients, without arguments,
 // terminal contents or environment variables. Folder paths stay in this process.
-async function clients(projectId, run) {
+async function projectClients(projectId, run, provider='codex') {
   const rows = await run('/bin/ps', ['-U',String(process.getuid()),'-o','pid=,tty=,stat=,comm=']);
   const byPid = new Map();
   for (const line of rows.split('\n')) {
-    const m = line.trim().match(/^(\d+)\s+(ttys\d+)\s+(\S+)\s+(?:.*\/)?codex$/);
-    if (m && m[3].includes('+')) byPid.set(m[1],'/dev/'+m[2]);
+    const m = line.trim().match(/^(\d+)\s+(ttys\d+)\s+(\S+)\s+(?:.*\/)?(codex|claude)$/);
+    if (m && m[4]===provider && m[3].includes('+')) byPid.set(m[1],'/dev/'+m[2]);
   }
   if (!byPid.size) return [];
   // NUL-separated fields keep directory names containing newlines unambiguous.
   const listing = await run('/usr/sbin/lsof',['-nP','-a','-p',[...byPid.keys()].join(','),'-d','cwd','-F0pn']);
-  const devices = new Set();
+  const devices = new Map();
   let tty;
   for (const field of listing.split('\0')) {
     const part = field.replace(/^\n/,'');
     if (part.startsWith('p')) tty = byPid.get(part.slice(1));
     if (tty && part.startsWith('n/') && projectInfo(part.slice(1)).projectId === projectId)
-      devices.add(tty);
+      devices.set(tty,part.slice(1));
   }
-  return [...devices];
+  return [...devices].map(([tty,cwd])=>({tty,cwd}));
+}
+
+async function clients(projectId,run) {
+  return (await projectClients(projectId,run)).map(c=>c.tty);
 }
 
 function commands(exec, signal) {
@@ -37,7 +41,8 @@ function commands(exec, signal) {
 // The shared server can report the same ID for several Codex clients. Only
 // silence an alert if the project also identifies one foreground terminal.
 async function isFocused(event, exec=execFile) {
-  if (!canTarget(event) || !(canLocate(event) || event.provider==='claude')) return false;
+  if (!canTarget(event) || event.term!=='iTerm.app' || event.target.startsWith('tmux:') ||
+      !(canLocate(event) || event.provider==='claude')) return false;
   const signal = AbortSignal.timeout(600);
   const run = commands(exec, signal);
   try {
@@ -60,4 +65,4 @@ async function reveal(event, exec) {
     return ['missing','ambiguous','offscreen','denied'].includes(code) ? code : false;
   } catch { return false; }
 }
-module.exports = { reveal, isFocused };
+module.exports = { reveal, isFocused, projectClients, commands };

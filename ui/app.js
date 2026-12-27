@@ -41,10 +41,10 @@ function fold(value) {
   if (value) { clearTimeout(autoFold); $('prompt').blur(); }
   layout();
 }
-let mutedProjects = new Set();
+let mutedProjects = new Set(), group = [];
 function updateMuteButton() {
   const button = $('projectMute');
-  button.hidden = !shown?.projectId || !ui?.muteProject;
+  button.hidden = group.length>1 || !shown?.projectId || !ui?.muteProject;
   if (button.hidden) return;
   const muted = mutedProjects.has(shown.projectId);
   button.textContent = muted ? 'Unmute project' : 'Mute project';
@@ -66,7 +66,7 @@ $('projectMute').onclick = async () => {
 function noticeType(n) {
   if (n.uncertain) return 'Check delivery';
   if (n.receipt) return preview ? 'Demo result' : 'Request update';
-  if (n.kind === 'done') return 'Turn finished';
+  if (n.kind === 'done') return n.failed ? 'Turn failed' : 'Turn finished';
   if (n.kind === 'approval') return 'Approval requested';
   return n.guessed || n.action?.follow ? 'Possible question' : 'Question';
 }
@@ -130,6 +130,7 @@ function leaveCard() {
     });
   }
   shown = null;
+  group=[];
   $('decisionArea').replaceChildren();
 }
 function showList() {
@@ -161,7 +162,20 @@ function toggle() {
   else if (notices.length) { resumeChat = false; showNotice(notices[0]); }
   else showChat();
 }
-function showNotice(n = notices.find(item=>!item.silenced)) {
+function summary(n) {
+  const parts=[];
+  if (n.durationMs!=null) {
+    const s=Math.floor(n.durationMs/1000);
+    parts.push(s>=60?Math.floor(s/60)+'m '+s%60+'s':s?s+'s':'<1s');
+  }
+  if (n.stats?.files!=null) parts.push(n.stats.files+' file'+(n.stats.files===1?'':'s')+' changed');
+  if (n.stats?.tests!=null) parts.push(n.stats.tests+' test'+(n.stats.tests===1?'':'s')+' passed');
+  return parts.join(' · ');
+}
+function dismissCard(n) {
+  for (const item of group.length>1 ? group : [n]) alerts.dismiss(item);
+}
+function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   clearTimeout(autoFold);
   if (!n) {
     const back = resumeChat;
@@ -171,6 +185,8 @@ function showNotice(n = notices.find(item=>!item.silenced)) {
   }
   leaveCard();
   shown = n;
+  if (combine && n.batch) group=notices.filter(item=>item.batch?.id===n.batch.id);
+  const grouped=group.length>1;
   updateMuteButton();
   $('alertList').hidden = true;
   $('alertRows').replaceChildren();
@@ -179,7 +195,7 @@ function showNotice(n = notices.find(item=>!item.silenced)) {
   $('chat').hidden = true;
   $('notice').hidden = false;
   $('notice').dataset.kind = n.kind;
-  $('widget').dataset.mood = done && !n.uncertain ? 'done' : 'alert';
+  $('widget').dataset.mood = done && !n.uncertain && !n.failed ? 'done' : 'alert';
   $('noticeType').textContent = noticeType(n);
   $('noticeWhere').textContent = [n.key?.slice(0, 8), n.project].filter(Boolean).join(' · ');
   $('noticeWhere').title = n.label || n.project || '';
@@ -193,12 +209,26 @@ function showNotice(n = notices.find(item=>!item.silenced)) {
       if (shown === n) $('copyOrigin').textContent = 'Copied';
     }
   };
-  $('noticeTitle').textContent = n.app + (done ? ' finished a turn.' : question ?
+  $('noticeTitle').textContent = n.app + (n.failed ? ' hit an error.' : done ? ' finished a turn.' : question ?
     (n.guessed ? ' may have a question.' : ' has a question.') : ' needs your approval.');
   $('noticeText').textContent = n.text || '';
   $('noticeText').hidden = !n.text;
   $('route').textContent = 'Terminal only · ' + (done ? 'See the full reply in the original session.' :
     question ? 'Reply in the original session.' : 'Review and decide in the original session.');
+  if (done && summary(n)) $('route').textContent=summary(n);
+  if (n.asyncQuestion && !n.action) $('route').textContent='Codex sent a message without a verified live reply target. Answer in the original terminal.';
+  $('seeSessions').hidden=!ui?.dashboard || !done || !!n.receipt;
+  if (grouped) {
+    $('noticeType').textContent='Turns finished';
+    $('noticeWhere').textContent='';
+    $('noticeWhere').title='';
+    $('origin').hidden=true;
+    $('noticeTitle').textContent=group.length+' sessions finished.';
+    $('noticeText').textContent=group.slice(0,3).map(item=>item.project||item.app).join(' · ')+
+      (group.length>3?' and '+(group.length-3)+' more':'');
+    $('noticeText').hidden=false;
+    $('route').textContent='Open Sessions to review each result.';
+  }
   $('dismiss').textContent = n.ticket ? 'Later' : 'Dismiss';
   $('decisionArea').hidden = !n.action;
   if (n.action) drawDecision(n);
@@ -207,7 +237,7 @@ function showNotice(n = notices.find(item=>!item.silenced)) {
     $('route').textContent = preview ? 'Check the matching terminal tab.' : n.uncertain ?
       'Check the original terminal before trying again.' : 'Check the original terminal for the outcome.';
   }
-  $('terminal').hidden = !n.terminal;
+  $('terminal').hidden = grouped || !n.terminal;
   $('terminal').disabled = false;
   $('terminal').title = n.findTab ? 'Find this Codex tab across Spaces. macOS may ask for Automation access to iTerm.' : '';
   $('terminal').textContent = n.terminal ? 'Show ' + n.terminal : '';
@@ -224,7 +254,7 @@ function showNotice(n = notices.find(item=>!item.silenced)) {
         autoFold = setTimeout(expire, 1000);
         return;
       }
-      alerts.dismiss(n);
+      dismissCard(n);
       // Leave unrelated alerts in the inbox. Never put a new approval in
       // place of a completion automatically while the user is reading it.
       leaveCard();
@@ -272,7 +302,7 @@ function onNotice(n) {
   if (compact || readingChat) resumeChat = readingChat;
   // Inbox priority must not reopen a deferred request in place of the
   // actual event that brought the hidden window back.
-  showNotice(n);
+  showNotice(n,true);
 }
 $('inbox').onclick = showList;
 $('peek').onclick = () => { resumeChat = true; showNotice(notices[0]); };
@@ -282,8 +312,9 @@ $('next').onclick = () => {
 $('listChat').onclick = $('separate').onclick = () => showChat();
 $('dismiss').onclick = () => {
   if (!shown) return;
+  ui?.dismissed?.(shown.sessionId,shown.time,shown.reminderId);
   if (shown.ticket) return notices.length > 1 ? showList() : fold(true);
-  alerts.dismiss(shown);
+  dismissCard(shown);
   showNotice();
 };
 $('terminal').onclick = () => openTerminal();
@@ -302,14 +333,15 @@ async function openTerminal(linkOnly = false) {
   button.disabled = false;
   button.textContent = 'Show ' + n.terminal;
   if (opened === true) return fold(true);
-  const app = n.terminal.replace(/ tab$/, '');
+  const app = n.terminal.replace(/ (tab|pane|terminal)$/, '');
   const help = $('terminalHelp');
   const reasons = {
     expired:'This alert’s terminal link expired.',
-    ambiguous:'Several iTerm panes are running Codex in this folder. Bindy can’t tell which one sent this alert.',
-    missing:'Couldn’t find a matching iTerm pane. The session may have closed.',
-    offscreen:'iTerm didn’t show the selected pane. Check your other Spaces in Mission Control.',
-    denied:'To find a tab across Spaces, allow iTerm control in System Settings → Privacy & Security → Automation.'
+    selected:'Pane selected. Bring its terminal window forward.',
+    ambiguous:app!=='iTerm' ? 'More than one pane matches. Choose the original pane in '+app+'.' : 'Several iTerm panes are running Codex in this folder. Bindy can’t tell which one sent this alert.',
+    missing:'Couldn’t find the matching '+app+' session. It may have closed.',
+    offscreen:app+' didn’t show the selected pane. Check your other Spaces in Mission Control.',
+    denied:'To show that session, allow '+app+' control in System Settings → Privacy & Security → Automation.'
   };
   help.textContent = (reasons[opened] || 'Couldn’t bring ' + app + ' forward. Try again.') +
     ($('origin').hidden ? '' : ' You can copy the resume command under Original chat.');
@@ -611,6 +643,9 @@ function drawDecision(n) {
     route.replaceChildren(n.app + ' · ',el('b',null,destination(n)));
     if (n.expires) route.append(el('div','expires','Reply by ' + new Date(n.expires).toLocaleTimeString() +
       ' or continue in the terminal.'));
+  } else if (d.steer) {
+    route.replaceChildren('Active turn in ',target,el('div','expires',
+      'Sends a chat message to this turn. The terminal question may stay open.'));
   } else route.replaceChildren(d.follow ? 'New turn in ' : 'Replies to ',target);
   $('noticeTitle').textContent = d.kind === 'approval' ? d.title :
     (d.follow ? 'Reply in this chat' : n.app + ' has a question.');
@@ -664,7 +699,7 @@ function drawDecision(n) {
         (!d.questions[i].requiresChoice && !!a.text.trim()));
       submitBtn.disabled = !ready || !!n.sending;
     }
-    const submitBtn = button('replySubmit',d.follow ? 'Start new turn' : 'Send reply', () =>
+    const submitBtn = button('replySubmit',d.steer ? 'Send to active turn' : d.follow ? 'Start new turn' : 'Send reply', () =>
       submitDecision({answers:n.drafts.map(({id,choice,text}) => ({id,choice,text}))}));
     d.questions.forEach((q,i) => {
       const entry = n.drafts[i];
@@ -888,6 +923,13 @@ async function start() {
     });
     if (!data.legacy && ui.settings) {
       $('settings').hidden = false;
+      $('min').hidden=true;
+      $('quit').title='Fold Bindy';
+      $('quit').setAttribute('aria-label','Fold Bindy');
+      $('quit').onclick=()=>fold(true);
+      ui.collapse?.(()=>fold(true));
+      $('sessions').hidden=!ui.dashboard;
+      $('sessions').onclick=$('seeSessions').onclick=()=>ui.dashboard();
       $('noticeTools').hidden=$('listHistory').hidden=false;
       $('noticeHistory').onclick=$('listHistory').onclick=()=>ui.settings('notifications');
       mutedProjects=new Set(data.muted);
@@ -904,7 +946,18 @@ async function start() {
       await ui.focusAsk?.();
       if (!compact && !$('chat').hidden && !busy) $('prompt').focus();
     });
-    ui.openAlerts?.(showList);
+    ui.openAlerts?.(id=>{
+      const target=id && notices.find(n=>n.sessionId===id && (n.kind==='question'||n.kind==='approval'));
+      if (target) showNotice(target);
+      else showList();
+    });
+    ui.reminder?.(id=>{
+      const item=notices.find(n=>n.reminderId===id);
+      if (!item || !item.silenced) return;
+      item.silenced=false;
+      if (compact) { resumeChat=false; showNotice(item); }
+      else badge();
+    });
     setRepo(data.repo);
     home(data.failure);
     if (data.sleepingChat) restoreChat(data.sleepingChat);

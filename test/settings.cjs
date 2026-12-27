@@ -9,13 +9,14 @@ if (!process.versions.electron) {
   const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'bindy-settings-')));
   const bin=path.join(dir,'bin');
   const env={PATH:bin,HOME:dir,CODEX_HOME:path.join(dir,'codex'),CLAUDE_CONFIG_DIR:path.join(dir,'claude'),
-    BINDY_HOME:dir,TMPDIR:dir,LANG:'C.UTF-8'};
+    BINDY_HOME:dir,BINDY_WELCOME:'1',TMPDIR:dir,LANG:'C.UTF-8'};
   if (process.env.BINDY_TEST_CAPTURE) env.BINDY_TEST_CAPTURE=process.env.BINDY_TEST_CAPTURE;
   const headless=process.platform==='linux'?['--ozone-platform=headless','--disable-gpu','--screen-info={1280x900}']:[];
   try {
     // Exercise discovery against the settings Bindy actually writes, without opening a live CLI.
     fs.mkdirSync(bin);
     fs.symlinkSync(process.execPath,path.join(bin,'node'));
+    fs.writeFileSync(path.join(bin,'tmux'),'#!/bin/sh\nexit 1\n',{mode:0o700});
     fs.writeFileSync(path.join(bin,'claude'),'#!/bin/sh\n[ "$1" = --version ] && echo "2.1.354 (Claude Code)"\n',{mode:0o700});
     fs.writeFileSync(path.join(bin,'codex'),`#!/usr/bin/env node
 const fs=require('node:fs'), path=require('node:path');
@@ -62,9 +63,15 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     assert.equal(opts.cancelId,0);
     return {response:confirms++===0?0:1};
   };
-  globalShortcut.register=()=>true;
-  globalShortcut.unregister=()=>{};
-  let main, visible=false;
+  const bindings=new Map(), previews=[];
+  globalShortcut.register=(key,cb)=>{
+    if (bindings.has(key)) return false;
+    bindings.set(key,cb);
+    return true;
+  };
+  globalShortcut.unregister=key=>bindings.delete(key);
+  require('../src/sounds.cjs').play=async (kind,volume)=>{ previews.push({kind,volume}); return true; };
+  let main, settingsLoaded=false, visible=false;
   const until=async(fn,label)=>{
     for(let i=0;i<200;i++) { if(await fn()) return; await pause(35); }
     throw Error('Timed out checking '+label);
@@ -73,23 +80,35 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     win.show=win.focus=win.showInactive=()=>{};
     win.webContents.setBackgroundThrottling(false);
     const js=s=>win.webContents.executeJavaScript(s);
-    const first=!main;
-    if(first) {
-      main=js;
-      win.isVisible=()=>visible;
-      win.showInactive=()=>{ visible=true; };
-      win.hide=()=>{ visible=false; };
-    }
+    win.isVisible=()=>visible;
+    win.showInactive=()=>{ visible=true; };
+    win.hide=()=>{ visible=false; };
     win.webContents.once('did-finish-load',async()=>{
       try {
-        if(first) {
+        if (win.webContents.getURL().endsWith('/index.html')) {
           await until(()=>js("!$('settings').hidden"),'gear');
-          await js("$('settings').click()");
+          main=js;
+          await until(()=>settingsLoaded,'automatic first-run guide');
           return;
         }
-        await until(()=>js("!!state && !$('refresh').disabled"),'preferences');
-        await js("$('generalTab').click()");
-        await until(()=>js("!$('general').hidden"),'general tab');
+        assert(win.webContents.getURL().endsWith('/settings.html'));
+        assert(!settingsLoaded,'reuse the existing Settings window');
+        settingsLoaded=true;
+        const dir=process.env.BINDY_HOME;
+        assert.equal(fs.readFileSync(path.join(dir,'welcomed'),'utf8'),'1\n');
+        for (const file of ['appearance.json','notifications.json','shortcut.json']) {
+          assert(!fs.existsSync(path.join(dir,file)), 'the guide leaves '+file+' untouched');
+        }
+        await until(()=>!!main,'paperclip ready');
+        await until(()=>js("!$('welcome').hidden && !$('refresh').disabled && $('welcomeTools').textContent.includes('Detected')"),'welcome CLI detection');
+        assert(await js("$('welcomeListener').textContent.includes('ready')"));
+        await until(()=>js("$('welcomeTerminals').textContent.includes('tmux')"),'terminal detection');
+        await js("$('welcomeClaude').click()");
+        assert(await js("$('codex').hidden && !$('claude').hidden"));
+        await js("$('welcomeCodex').click(); $('guide').click()");
+        await main("$('settings').click()");
+        await until(()=>js("$('welcome').hidden && !$('general').hidden && !$('refresh').disabled"),'gear opens general settings');
+        await checkShortcuts(js);
         for(const [key,value] of [['theme','dark'],['accent','teal'],['theme','light'],['accent','plum'],['theme','auto'],['accent','blue']]) {
           await js('document.querySelector("input[name='+key+'][value='+value+']").click()');
           await until(()=>main("document.documentElement.dataset."+key+"==='"+value+"'"),key+' '+value);
@@ -148,15 +167,49 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
         assert.equal(inspectHooks('claude').configured,'absent');
         await checkNotifications(win,js);
         await js("$('setupTab').click()");
-        await until(()=>js("!$('setup').hidden && $('testPopup').offsetHeight>0 && !$('testPopup').disabled"),'test popup button');
+        await until(()=>js("!$('setup').hidden && !$('refresh').disabled"),'provider refresh');
+        await action('codex');
+        await js("$('guide').click()");
+        await until(()=>js("!$('welcome').hidden && !$('refresh').disabled && $('testPopup').offsetHeight>0 && !$('testPopup').disabled"),'test popup button');
         await js("$('testPopup').click()");
-        await js("$('notificationsTab').click()");
-        await until(()=>js("!$('notifications').hidden && $('history').textContent.includes('Bindy test')"),'test popup in history');
+        await until(()=>js("notificationState.history.some(event=>event.app==='Bindy test')"),'test popup in history');
+        assert(await js("$('welcomeStep').dataset.verified!=='true'"),'sample alert cannot verify a real delivery');
+        const {send}=require('../src/pipe.cjs'), {normalize}=require('../src/events.cjs');
+        assert(send(normalize('codex',{hook_event_name:'Stop',session_id:'guide',cwd:'/tmp/guide',last_assistant_message:'Manual prompt complete.'})));
+        await until(()=>js("$('welcomeStep').dataset.verified==='true'"),'verify delivery from a provider hook');
         console.log('Settings IPC passed. All themes, accent colors, animation, hide when idle, refresh and persistence.');
         app.quit();
       } catch(e){ console.error(e.message); app.exit(1); }
     });
   });
+  async function checkShortcuts(js) {
+    assert(item('Sessions…') && item('Jump to latest request'));
+    const key='CommandOrControl+Shift+Enter';
+    assert(bindings.has(key) && bindings.has('CommandOrControl+Shift+B'));
+    await js("$('off').click()");
+    await until(()=>js("state.shortcut==='' && $('off').disabled && $('record').textContent==='Set keys'"),'Quick ask disabled');
+    assert(!bindings.has('CommandOrControl+Shift+Space'));
+    await js("$('reset').click()");
+    await until(()=>js("state.registered && !$('off').disabled"),'Quick ask restored');
+    assert(bindings.has('CommandOrControl+Shift+Space'));
+    await js("$('jumpOff').click()");
+    await until(()=>js("state.shortcuts.jump.shortcut===''"),'jump disabled');
+    assert(!bindings.has(key));
+    await js("$('jumpReset').click()");
+    await until(()=>js("state.shortcuts.jump.registered"),'jump restored');
+    assert(bindings.has(key));
+    const press=async code=>js("$('dashboardRecord').click(); $('dashboardRecord').dispatchEvent(new KeyboardEvent('keydown',{key:'x',code:"+JSON.stringify(code)+",metaKey:state.mac,ctrlKey:!state.mac,shiftKey:true}))");
+    await press('Enter');
+    await until(()=>js("$('error').textContent.includes('unavailable')"),'shortcut conflict');
+    assert(bindings.has('CommandOrControl+Shift+B'));
+    await press('KeyY');
+    await until(()=>bindings.has('CommandOrControl+Shift+Y'),'dashboard shortcut changed');
+    await until(()=>js("state.shortcuts.dashboard.shortcut==='CommandOrControl+Shift+Y'"),'settings reflect change');
+    await js("$('dashboardReset').click()");
+    await until(()=>js("state.shortcuts.dashboard.shortcut==='CommandOrControl+Shift+B'"),'restored dashboard shortcut');
+    assert(!bindings.has('CommandOrControl+Shift+Y'));
+    console.log('Dashboard and jump shortcuts, conflict detection, reset and Off passed.');
+  }
   async function checkSetup(win,js) {
     const ready=count=>until(()=>js("!$('refresh').disabled && document.querySelector('#codex .pill').textContent==='"+count+" of 4 ready'"),count+' Codex hooks ready');
     const trust=events=>fs.writeFileSync(path.join(process.env.BINDY_HOME,'fixture-trust.json'),JSON.stringify(events));
@@ -215,10 +268,28 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     await js("$('setupTab').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))");
     await expect("!$('general').hidden");
     await click('#notificationsTab',"!$('notifications').hidden");
+    const set=async (id,value,expectation)=>{
+      await js("$('"+id+"').value='"+value+"'; $('"+id+"').dispatchEvent(new Event('change',{bubbles:true}))");
+      await expect(expectation);
+    };
+    assert(await js("historyRow({kind:'done',app:'Codex',time:Date.now(),silenced:true,short:true}).querySelector('.quiet').textContent==='Short task'"));
+    assert(await js("historyRow({kind:'done',app:'Codex',time:Date.now(),failed:true}).querySelector('.entry b').textContent==='Task failed'"));
+    await set('minimumSeconds',10,'notificationState.minimumSeconds===10');
+    await set('minimumSeconds',0,'notificationState.minimumSeconds===0');
+    await click('#groupCompletions','!notificationState.groupCompletions');
+    await click('#groupCompletions','notificationState.groupCompletions');
+    await js("$('soundControls').open=true");
+    await set('sound-question',38,'notificationState.sounds.question===38');
+    await click('[data-preview=question]',"true");
+    await until(()=>previews.length===1,'one sound preview');
+    assert.deepEqual(previews,[{kind:'question',volume:38}]);
+    await set('sound-question',0,'notificationState.sounds.question===0');
+    await js("$('soundControls').open=false");
     if (process.platform==='darwin') {
       await click('#quietFocused',"notificationState.quietFocused && $('quietFocused').checked");
       assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.BINDY_HOME,'notifications.json'))).quietFocused,true);
       assert(await js("historyRow({kind:'done',app:'Codex',time:Date.now(),silenced:true,focused:true}).querySelector('.quiet').textContent==='Focused pane'"));
+      await set('remindSeconds',10,'notificationState.remindSeconds===10');
       await click('#quietFocused',"!notificationState.quietFocused && !$('quietFocused').checked");
     } else assert(await js("$('quietFocused').closest('label').hidden"));
     await click('#dnd',"notificationState.dnd");

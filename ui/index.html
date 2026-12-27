@@ -41,6 +41,9 @@
         <button id="inbox" hidden title="Review terminal alerts" aria-label="Review alerts">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15h14l-2-4V8a5 5 0 0 0-10 0v3zM9 18h2"/></svg><span id="count"></span>
         </button>
+        <button id="sessions" class="icon" hidden title="Sessions" aria-label="Sessions">
+          <svg viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="m5 7 3 3-3 3m5 0h4"/></svg>
+        </button>
         <button id="settings" class="icon" hidden title="Settings" aria-label="Settings">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m10 2-.6 2.7-2.2 1.2-2.6-.8-2 3.5 2 1.9v3l-2 1.9 2 3.5 2.6-.8 2.2 1.2L10 22h4l.6-2.7 2.2-1.2 2.6.8 2-3.5-2-1.9v-3l2-1.9-2-3.5-2.6.8-2.2-1.2L14 2Z"/></svg>
         </button>
@@ -68,6 +71,7 @@
           <div id="terminalHelp" role="status"></div>
           <div class="project-notifications" id="noticeTools" hidden>
             <button class="notification-link" id="projectMute" hidden>Mute project</button>
+            <button class="notification-link" id="seeSessions" hidden>View sessions ↗</button>
             <button class="notification-link" id="noticeHistory">History ↗</button>
           </div>
           <details id="origin" hidden><summary>Original chat</summary><div id="originInfo"></div><button id="copyOrigin">Copy resume command</button></details>

@@ -8,21 +8,33 @@ const { privateDir } = require('./pipe.cjs');
 
 const validId = id => typeof id === 'string' && /^[a-f0-9]{16}$/.test(id);
 const maxMuted = 128;
+const delays = [0,5,10,30,60];
+const soundKinds = ['done','question','approval','failed'];
+const validVolume = n=>Number.isInteger(n) && n>=0 && n<=100;
+function options(prefs={}) {
+  return {
+    minimumSeconds:delays.includes(prefs.minimumSeconds) ? prefs.minimumSeconds : 0,
+    remindSeconds:delays.includes(prefs.remindSeconds) ? prefs.remindSeconds : 0,
+    groupCompletions:prefs.groupCompletions!==false,
+    sounds:Object.fromEntries(soundKinds.map(k=>[k,validVolume(prefs.sounds?.[k]) ? prefs.sounds[k] : 0]))
+  };
+}
 function load(file) {
   try {
     const stat = fs.lstatSync(file);
     if (stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid() &&
         !(stat.mode & 0o077) && stat.size <= 65536) {
-      const {dnd,until,muted,quietFocused} = JSON.parse(fs.readFileSync(file,'utf8'));
+      const stored = JSON.parse(fs.readFileSync(file,'utf8'));
+      const {dnd,until,muted,quietFocused}=stored;
       if (typeof dnd === 'boolean' && Number.isSafeInteger(until) && until >= 0 &&
           until <= Date.now()+240*60000 && Array.isArray(muted) && muted.length <= maxMuted &&
           muted.every(m=>validId(m?.id) && m.name && clean(m.name,42) === m.name && !m.name.includes('/'))) {
         return {dnd,until:!dnd && until > Date.now() ? until : 0,muted:muted.map(({id,name})=>({id,name})),
-          quietFocused:quietFocused===true};
+          ...options(stored),quietFocused:quietFocused===true};
       }
     }
   } catch { /* No usable settings. Leave alerts enabled. */ }
-  return {dnd:false,until:0,muted:[],quietFocused:false};
+  return {dnd:false,until:0,muted:[],quietFocused:false,...options()};
 }
 
 function save(dir,file,prefs) {
@@ -65,7 +77,7 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
 
   function snapshot() {
     return {
-      private:privateMode, dnd:prefs.dnd, until:prefs.until>Date.now() ? prefs.until : 0,
+      ...options(prefs),private:privateMode, dnd:prefs.dnd, until:prefs.until>Date.now() ? prefs.until : 0,
       quietFocused:!privateMode && prefs.quietFocused,
       muted:privateMode ? [] : prefs.muted.map(m=>({...m})),
       history:Array.from(history.values(), e=>({...e})).reverse()
@@ -74,13 +86,18 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
   function muted(event) {
     return prefs.dnd || prefs.until>Date.now() || prefs.muted.some(m=>m.id===event.projectId);
   }
+  function brief(event) {
+    return event.kind==='done' && !event.failed && !event.ticket && !event.receipt &&
+      Number.isFinite(event.durationMs) && event.durationMs>=0 && event.durationMs < prefs.minimumSeconds*1000;
+  }
   function shouldCheckFocus(event) {
-    return !privateMode && prefs.quietFocused && ['approval','question','done'].includes(event?.kind) && !muted(event);
+    return !privateMode && prefs.quietFocused && ['approval','question','done'].includes(event?.kind) && !muted(event) && !brief(event);
   }
   function record(event,focused=false) {
     if (!['approval','question','done','closed'].includes(event?.kind)) return false;
     const quietPane=focused===true && shouldCheckFocus(event);
-    const silenced=quietPane || muted(event);
+    const short=brief(event);
+    const silenced=quietPane || short || muted(event);
     if (event.kind==='closed') return silenced;
     const key=fingerprint(event);
     if (history.has(key)) return silenced;
@@ -92,7 +109,7 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
     const time=Number.isSafeInteger(event.time) && event.time>0 && event.time<=8640000000000000
       ? event.time : Date.now();
     history.set(key,{id:randomUUID(),projectId,project,app,kind:event.kind,time,text,silenced,
-      ...(quietPane && {focused:true})});
+      ...(quietPane && {focused:true}),...(short && {short:true}),...(event.failed && {failed:true})});
     if (history.size>50) history.delete(history.keys().next().value);
     onChange();
     return silenced;
@@ -109,6 +126,19 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
         if (typeof input.enabled!=='boolean') throw Error('Expected a Do Not Disturb preference.');
         next.dnd=input.enabled;
         next.until=0;
+        break;
+      case 'minimumSeconds':
+      case 'remindSeconds':
+        if (!delays.includes(input.value)) throw Error('Choose a supported delay.');
+        next[input.type]=input.value;
+        break;
+      case 'groupCompletions':
+        if (typeof input.value!=='boolean') throw Error('Invalid grouping preference.');
+        next.groupCompletions=input.value;
+        break;
+      case 'sound':
+        if (!soundKinds.includes(input.kind) || !validVolume(input.volume)) throw Error('Choose a sound and volume.');
+        next.sounds={...prefs.sounds,[input.kind]:input.volume};
         break;
       case 'quietFocused':
         if (privateMode || typeof input.enabled!=='boolean') throw Error('Focused pane setting unavailable.');
@@ -145,7 +175,7 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
     onChange();
     return snapshot();
   }
-  return {snapshot,shouldCheckFocus,record,change,dispose:()=>clearTimeout(timer)};
+  return {snapshot,shouldCheckFocus,record,change,options:()=>options(prefs),dispose:()=>clearTimeout(timer)};
 }
 
 module.exports = {createNotifications};

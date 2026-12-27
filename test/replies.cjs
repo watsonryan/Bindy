@@ -11,6 +11,10 @@ const { createLive } = require('../src/live.cjs');
 async function test() {
   let failure, count=0;
   const approvals=process.argv.includes('--approvals');
+  const steer=process.argv.includes('--steer');
+  assert(!(approvals && steer));
+  let resume,received=false;
+  const pause=new Promise(resolve=>{resume=resolve;});
   // The separate, opt-in approval check must never accept a different command.
   const command='node -p 6+36';
   const results=[];
@@ -27,7 +31,13 @@ async function test() {
       const event=(type,data)=>res.write('event: '+type+'\ndata: '+JSON.stringify({type,...data})+'\n\n');
       event('response.created',{response:{id:'resp_'+id,status:'in_progress'}});
       const output=[];
-      if (approvals && !reply) {
+      if (steer) {
+        if (count===1) await pause;
+        const input=JSON.stringify(body.input);
+        if (input.includes('Which orbit?') && input.includes('GEO') && input.includes('Reply fixture.')) received=true;
+        output.push({type:'message',id:'msg_'+id,role:'assistant',phase:'final_answer',status:'completed',
+          content:[{type:'output_text',text:'Recorded.'}]});
+      } else if (approvals && !reply) {
         const group=body.tools.find(t=>t.tools?.some(x=>x.name==='exec_command'));
         const tool=(group?.tools||body.tools).find(t=>t.name==='exec_command');
         if (!tool) throw Error("No exec_command in this CLI");
@@ -70,7 +80,8 @@ async function test() {
     await withServer(async ({dir,connect,signal})=>{
       let phase='initialize';
       const states=[], notices=[], chats=[];
-      const bridge=createLive({openCodex:connect,onState:s=>states.push(s),emit:e=>notices.push(e)});
+      let resumed;
+      const bridge=createLive({openCodex:()=>{resumed=connect();return resumed;},onState:s=>states.push(s),emit:e=>notices.push(e)});
       async function wait(label,predicate) {
         phase=label;
         while(!predicate()) {
@@ -81,13 +92,37 @@ async function test() {
         }
       }
       try {
-        for (const key of ['aaaaaaaaaa','bbbbbbbbbb']) {
+        for (const key of steer ? ['aaaaaaaaaa'] : ['aaaaaaaaaa','bbbbbbbbbb']) {
           const ws=connect(), threadId=await terminal(ws,dir,signal), frames=[];
           ws.on('message',data=>frames.push(JSON.parse(data.toString())));
           chats.push({ws,threadId,frames});
           bridge.hook({app:'Codex',kind:'watch',threadId,turnId:'fixture',key});
         }
-        await wait('attach',()=>states.at(-1)?.active===2);
+        await wait('attach',()=>states.at(-1)?.active===chats.length);
+        if (steer) {
+          const {ws,threadId,frames}=chats[0];
+          ws.send(JSON.stringify({id:4,method:'turn/start',params:{threadId,
+            input:[{type:'text',text:'Choose an orbit.',text_elements:[]}]}}));
+          await wait('turn start',()=>count===1 && frames.some(m=>m.method==='turn/started'));
+          const turnId=frames.find(m=>m.method==='turn/started').params.turn.id;
+          // The isolated CLI doesn't advertise async questions. Simulate only the
+          // incoming item. Bindy's actual resumed connection must deliver the answer.
+          assert(resumed && resumed!==ws);
+          resumed.emit('message',Buffer.from(JSON.stringify({method:'item/completed',params:{
+            threadId,turnId,item:{id:'fixture-async',type:'agentMessage',delivery:'async',
+              questions:[{title:'Which orbit?',options:['GEO','LEO']}]}
+          }})));
+          await wait('async card',()=>notices.some(e=>e.action?.steer));
+          const card=notices.find(e=>e.action?.steer);
+          const reply={answers:[{id:'async-1',choice:0,text:'Reply fixture.'}]};
+          assert((await bridge.submit(card.ticket,reply)).ok);
+          assert(!(await bridge.submit(card.ticket,reply)).ok);
+          resume();
+          await wait('continued',()=>frames.some(m=>m.method==='turn/completed'));
+          assert(received,'The local model fixture must receive the selected option and custom answer.');
+          console.log('Steering passed. Simulated question, real Codex active turn and local continuation.');
+          return;
+        }
         for(const c of chats) {
           c.ws.send(JSON.stringify({id:4,method:'turn/start',params:{threadId:c.threadId,
             input:[{type:'text',text:approvals?'Check a small calculation.':'Ask me to choose a step type.',text_elements:[]}],
@@ -122,7 +157,10 @@ async function test() {
           return;
         }
         const cards=()=>chats.map(c=>notices.find(e=>e.threadId===c.threadId && e.action?.kind==='question'));
-        await wait('two structured questions',()=>cards().every(Boolean));
+        // The terminal and Bindy are separate clients. Either can see the
+        // request first. Wait for both copies before answering in the terminal.
+        await wait('two structured questions',()=>cards().every(Boolean) &&
+          chats.every(c=>c.frames.some(m=>m.method==='item/tool/requestUserInput')));
         const [a,b]=cards();
         assert.notEqual(a.ticket,b.ticket);
         const requests=chats.map(c=>c.frames.find(m=>m.method==='item/tool/requestUserInput'));
@@ -150,6 +188,6 @@ async function test() {
         throw err;
       } finally { bridge.close(); }
     },config);
-  } finally { server.close(); server.closeAllConnections(); }
+  } finally { resume(); server.close(); server.closeAllConnections(); }
 }
 test().catch(err=>{console.error(err.message);process.exitCode=1});

@@ -111,7 +111,8 @@ test('both installers use absolute shell-safe paths, precise matchers and short 
   for (const [provider,file] of [['codex',codex],['claude',claude]]) {
     const { hooks } = read(file);
     const keys = ['PermissionRequest','PreToolUse','Stop'];
-    if (provider === 'claude') keys.push('Elicitation'); else keys.push('UserPromptSubmit');
+    keys.push('UserPromptSubmit');
+    if (provider === 'claude') keys.push('Elicitation','StopFailure');
     assert.deepEqual(Object.keys(hooks).sort(), keys.sort());
     assert.equal(hooks.PreToolUse[0].matcher, provider === 'claude' ? '^AskUserQuestion$' : '(^|.*[.:/_])request_user_input(_async)?$');
     for (const groups of Object.values(hooks)) {
@@ -228,4 +229,23 @@ test('interactive Claude hooks require explicit opt-in and cleanly switch back t
   ok('install','claude-interactive');
   ok('remove','claude');
   assert.deepEqual(read(claude),user);
+});
+
+test('existing Claude review works during upgrade until the two tracking hooks are installed',t=>{
+  const {ok,claude,env,setup}=fixture(t);
+  const {inspectHooks}=require(setup);
+  ok('install','claude-interactive');
+  const old=read(claude);
+  delete old.hooks.UserPromptSubmit;
+  delete old.hooks.StopFailure;
+  put(claude,JSON.stringify(old));
+  assert.equal(inspectHooks('claude',env).configured,'installed');
+  assert.equal(inspectHooks('claude',env).interactive,true);
+  ok('install','claude-interactive');
+  const updated=read(claude);
+  for(const event of ['UserPromptSubmit','StopFailure']) {
+    assert.equal(updated.hooks[event][0].hooks[0].async,true);
+    delete updated.hooks[event];
+  }
+  assert.deepEqual(updated,old);
 });

@@ -126,7 +126,13 @@ if (!process.versions.electron) {
     sample('open',false);
     await panel.webContents.executeJavaScript("$('dismiss').click()");
     await until(()=>!panel?.isVisible());
-    await sleep(18000);
+    await sleep(16500);
+    const cpu=()=>new Map(app.getAppMetrics().map(r=>[r.pid,r.cpu.cumulativeCPUUsage]));
+    const before=cpu(),started=performance.now();
+    await sleep(4000);
+    const after=cpu();
+    const seconds=[...after].reduce((sum,[pid,value])=>sum+value-before.get(pid),0);
+    result.idleCPUPercent=Number.isFinite(seconds) ? +(seconds*100000/(performance.now()-started)).toFixed(2) : null;
     sample('idle');
     await show('second');
     fs.writeFileSync(path.join(dir,'result.json'),JSON.stringify(result));

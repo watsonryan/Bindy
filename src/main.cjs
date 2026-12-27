@@ -10,7 +10,7 @@ const { Inbox } = require('../ui/inbox.js');
 const { shortcuts } = require('./shortcut.cjs');
 const { controls } = require('./controls.cjs');
 const { listen, stateDir, privateDir } = require('./pipe.cjs');
-const { terminals, canTarget, canLocate, showTerminal } = require('./terminal.cjs');
+const { terminalLabel, isTerminalFocused, canLocate, showTerminal } = require('./terminal.cjs');
 const { providerStatus } = require('./status.cjs');
 const { inspectHooks } = require('../bin/setup.cjs');
 const { createClaude } = require('./claude.cjs');
@@ -20,10 +20,15 @@ const { modelPicker } = require('./models.cjs');
 const models = modelPicker(stateDir());
 const { createNotifications } = require('./notifications.cjs');
 const { createFocusGate } = require('./focus.cjs');
-const { isFocused } = require('./iterm.cjs');
+const { createDashboard } = require('./dashboard.cjs');
+const { createSessions } = require('./sessions.cjs');
+const { createTiming } = require('./timing.cjs');
+const { play } = require('./sounds.cjs');
 const { appearanceStore } = require('./appearance.cjs');
 const appearance = appearanceStore(stateDir());
 const legacy = !!process.env.BINDY_REPO;
+// The small transparent panel doesn't need a dedicated hardware compositor.
+if (process.platform==='darwin' && !legacy) app.disableHardwareAcceleration();
 const privateMode = process.env.BINDY_PRIVATE === '1';
 const alertsOnly = privateMode || process.env.BINDY_ALERTS_ONLY === '1';
 const notifications = createNotifications({dir:stateDir(),privateMode,onChange(){
@@ -48,9 +53,37 @@ function onState({active,detail}) {
   control?.connection(connection);
   if (live && win && !win.isDestroyed()) win.webContents.send('connection-changed',connection);
 }
-const routeAlert = createFocusGate({probe:isFocused,deliver});
+const sessions=createSessions({privateMode,onChange:()=>dashboard.refresh()});
+const dashboard=createDashboard({
+  sessions, appearance,
+  onReview:id=>requestView('open-alerts',id),
+  onSetup:()=>control?.openSettings('welcome')
+});
+async function jump() {
+  const id=sessions.latestAction();
+  if (!id) return dashboard.open('No requests are waiting.');
+  const reason=await dashboard.jump(id);
+  if (reason) dashboard.open(reason);
+}
+const timing=createTiming({
+  prefs:notifications, play, focused:isTerminalFocused,
+  isPending:event=>sessions.pending(event.sessionId) &&
+    (event.ticket ? sessions.target(event.sessionId)?.ticket===event.ticket :
+     sessions.pending(event.sessionId,event.time)),
+  remind(event) {
+    if (closing) return false;
+    if (live) win.webContents.send('reminder',event.reminderId);
+    else {
+      const item=backlog.items.find(n=>n.reminderId===event.reminderId);
+      if (!item) return false;
+      item.silenced=false;
+      ensureWindow();
+    }
+  }
+});
+const routeAlert = createFocusGate({probe:isTerminalFocused,deliver});
 const allowApproval = require('./events.cjs').createApprovalFilter();
-const bridge = createLive({ openCodex, emit:receive, onState });
+const bridge = createLive({ openCodex, emit:receive, onState, onSession:sessions.observe });
 const claude = createClaude({ emit:receive, onObserved:event=>control?.observed(event) });
 let reviewingClaude = false;
 async function refreshClaude() {
@@ -71,6 +104,7 @@ function routeHook(event) {
     void providerStatus('codex').then(onCodexStatus).catch(()=>{});
   }
   if (event.provider!=='codex') control?.observed(event);
+  if (event.kind==='watch') sessions.observe(event);
   if (!alertsOnly) bridge.hook(event);
   else if (event.kind !== 'watch') receive(event);
 }
@@ -79,16 +113,16 @@ const backlog = new Inbox();
 const routes = new Map();
 const mac = process.platform === 'darwin';
 let requestedView = null, closing = false;
-function requestView(view) {
+function requestView(view,id) {
   if (legacy || closing) return;
   cancelRelease();
   if (!live) {
-    requestedView = view;
+    requestedView = {view,id};
     ensureWindow();
     return;
   }
   if (view==='open-alerts') win.show();
-  win.webContents.send(view);
+  win.webContents.send(view,id);
 }
 function quickAsk() { requestView('open-ask'); }
 function focusQuickAsk() {
@@ -105,6 +139,7 @@ function receive(event) {
   if (closing || !allowApproval(event)) return;
   if (event.provider==='codex') control?.observed(event);
   delete event.previewKey;
+  sessions.observe(event);
   routeAlert(event, mac && notifications.shouldCheckFocus(event));
 }
 function deliver(event,focused) {
@@ -122,6 +157,7 @@ function deliver(event,focused) {
     event.text = ''; event.project = '';
     delete event.threadId; delete event.turnId; delete event.target;
   }
+  timing.incoming(event,focused);
   if (!live) {
     const added = backlog.add(event);
     control?.setCount(backlog.items.length);
@@ -134,18 +170,13 @@ function deliver(event,focused) {
 }
 function showNotice(event) {
   if (!win || win.isDestroyed()) return;
-  const terminal = mac && terminals[event.term];
+  const terminal = mac && terminalLabel(event);
   const { target, ...notice } = event;
   if (terminal) {
-    notice.terminal = terminal[0] + (canTarget(event) ? ' tab' : '');
+    notice.terminal = terminal;
     notice.route = randomUUID();
-    const saved = {term:event.term,target};
-    if (canLocate(event)) {
-      notice.findTab = true;
-      saved.provider = event.provider;
-      saved.projectId = event.projectId;
-    }
-    routes.set(notice.route, saved);
+    if (canLocate(event)) notice.findTab = true;
+    routes.set(notice.route,{term:event.term,target,provider:event.provider,projectId:event.projectId});
     if (routes.size > 64) routes.delete(routes.keys().next().value);
   }
   win.webContents.send('notice', notice);
@@ -186,7 +217,7 @@ function scheduleRelease() {
   releaseTimer = setTimeout(()=>{
     releaseTimer = null;
     if (canRelease()) win.webContents.send('idle-check',revision);
-  },15000);
+  },8000);
   releaseTimer.unref();
 }
 // The renderer owns unsent text, chat output and reply drafts. Release it
@@ -250,7 +281,7 @@ message('ready', () => {
   if (requestedView) {
     const view = requestedView;
     requestedView = null;
-    requestView(view);
+    requestView(view.view,view.id);
   }
 });
 message('respond', (ticket,input) => {
@@ -263,6 +294,11 @@ message('model', (agent,value) => {
   try { busy(); models.choose(agent,value); return {ok:true}; }
   catch (e) { return {ok:false,error:e.message}; }
 });
+message('dashboard',()=>{ if (!legacy) dashboard.open(); });
+message('dismiss-notice',(id,time,reminder)=>{
+  timing.cancel(reminder);
+  sessions.dismiss(id,time);
+});
 message('settings', section => control?.openSettings(section));
 message('mute-project', (projectId,enable) => {
   if (typeof enable !== 'boolean' || privateMode) return {error:'Project muting unavailable.'};
@@ -274,7 +310,7 @@ message('mute-project', (projectId,enable) => {
 message('count', n => control?.setCount(n));
 message('detach', () => { busy(); repo = null; reset(); });
 message('terminal', (term, route, linkOnly) => {
-  if (!mac || typeof term!=='string' || !Object.hasOwn(terminals,term)) return false;
+  if (!mac || typeof term!=='string') return false;
   const saved = routes.get(route);
   if (!saved || saved.term !== term) return 'expired';
   if (linkOnly === true && canLocate(saved)) return showTerminal({term,target:saved.target});
@@ -375,6 +411,11 @@ function ensureWindow() {
   if (mac && !legacy)
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType:true });
   const panel = win;
+  if (!legacy) panel.on('close',event=>{
+    if (closing || panel!==win) return;
+    event.preventDefault();
+    panel.webContents.send('collapse');
+  });
   panel.once('closed',()=>{
     if (win!==panel) return;
     win=null;
@@ -398,7 +439,7 @@ app.whenReady().then(() => {
     onState({active:0,detail:alertsOnly ? 'Interactive responses are off.' :
       'Waiting for a verified terminal thread. Check hook trust below.'});
     keys = shortcuts(globalShortcut, quickAsk, stateDir(), process.env.BINDY_SHORTCUT);
-    if (!keys.registered) startupError += ' Shortcut unavailable. Choose another in Settings.';
+    if (!keys.registered && keys.shortcut) startupError += ' Shortcut unavailable. Choose another in Settings.';
   }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: 'appMenu' }] : []), { role: 'editMenu' }, { role: 'windowMenu' }
@@ -406,14 +447,15 @@ app.whenReady().then(() => {
   if (!legacy) {
     if (mac) app.setActivationPolicy('accessory');
     control = controls({
-      keys, quickAsk, refreshClaude, onCodexStatus, notifications, online:!!closePipe, initialConnection:connection, appearance,
+      keys, quickAsk, onDashboard:()=>dashboard.open(), onJump:jump, refreshClaude, onCodexStatus, notifications, online:!!closePipe, initialConnection:connection, appearance,
       onAppearance:value=>{
+        dashboard.refresh();
         if (!value.hideIdle) ensureWindow();
         if (live) win.webContents.send('appearance-changed',value);
         syncVisibility();
       },
       onKey:data=>{
-        if (data.registered && closePipe) startupError = '';
+        if ((data.registered || !data.shortcut) && closePipe) startupError = '';
         if (live) win.webContents.send('shortcut-changed',{ ...data, startupError });
       },
       onAlerts:() => requestView('open-alerts')
@@ -422,6 +464,16 @@ app.whenReady().then(() => {
       if (inspectHooks('codex').configured!=='absent')
         void providerStatus('codex').then(onCodexStatus).catch(()=>{});
     } catch { /* Report configuration issues in Settings. */ }
+    if (closePipe && (!process.env.BINDY_HOME || process.env.BINDY_WELCOME==='1')) {
+      // Existing installations retain their startup behavior.
+      try {
+        const dir=stateDir();
+        if (!['appearance.json','notifications.json','shortcut.json'].some(name=>fs.existsSync(path.join(dir,name)))) {
+          fs.writeFileSync(path.join(dir,'welcomed'),'1\n',{flag:'wx',mode:0o600});
+          control.openSettings('welcome');
+        }
+      } catch { /* Already welcomed. Setup remains available from the menu. */ }
+    }
     powerMonitor.on('resume',()=>control?.notificationsChanged?.());
     // Do not leave the clip on a disconnected monitor.
     const refit = () => {
@@ -440,6 +492,9 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   closing = true;
   cancelRelease();
+  timing.dispose();
+  dashboard.dispose();
+  sessions.dispose();
   notifications.dispose();
   job?.stop();
   keys?.dispose();

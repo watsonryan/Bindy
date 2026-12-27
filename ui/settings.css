@@ -3,9 +3,9 @@
   color:var(--ink); background:light-dark(#fff9e7,#1b1e2b);
 }
 * { box-sizing:border-box }
-body,p,h1 { margin:0 }
+body,p,h1,h2 { margin:0 }
 body { display:flex; flex-direction:column; height:100vh }
-main { padding:2px 24px 12px; overflow:auto; flex:1 }
+main { min-height:0; padding:2px 24px 12px; overflow:auto; flex:1 }
 header,.row,footer,.keys,.brand { display:flex; align-items:center; justify-content:space-between; gap:10px }
 header { padding:18px 24px 12px }
 .brand { font-size:24px; font-weight:750; letter-spacing:-1px }
@@ -24,16 +24,29 @@ small { display:block; margin-top:3px }
 [data-tone="warn"] { background:var(--gold-bg); color:var(--gold) }
 button { font:inherit; font-weight:600; background:none; border:0; color:var(--accent); padding:6px 0; cursor:pointer }
 button:disabled,input:disabled { opacity:.58; cursor:default }
-button:focus-visible,input:focus-visible { outline:3px solid #587cff; outline-offset:2px }
-#record { border:1px solid var(--border); background:var(--selected); border-radius:7px; padding:6px 10px; white-space:nowrap; max-width:205px; text-overflow:ellipsis; overflow:hidden }
-#record.recording,#done { background:var(--action); color:white }
-#reset { font-size:19px }
+button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible { outline:3px solid #587cff; outline-offset:2px }
+.keys { flex:none; gap:9px; font-size:12px }
+.keys .record { font-size:13px; border:1px solid var(--border); background:var(--selected); border-radius:7px; padding:6px 10px; white-space:nowrap; max-width:151px; text-overflow:ellipsis; overflow:hidden }
+#general .record.recording,#done { background:var(--action); color:white }
+.keys .reset { font-size:19px }
 input[role=switch] { appearance:none; width:36px; height:22px; flex-shrink:0; border-radius:20px; background:light-dark(#a8abba,#62657a); cursor:pointer; margin:0; padding:3px }
 input[role=switch]:checked { background:var(--action) }
 input[role=switch]::before { display:block; content:""; background:white; width:16px; height:16px; border-radius:50%; box-shadow:0 1px 3px #0003 }
 input[role=switch]:checked::before { transform:translateX(14px) }
 #error { color:var(--danger); margin:0 24px 8px }
-#refresh { font-size:12px }
+.tools { display:flex; gap:12px; font-size:12px }
+.tools button:hover { text-decoration:underline }
+#welcome { margin:6px 0 12px }
+#welcome h2 { font-size:21px; letter-spacing:-.6px }
+#welcome>small { margin-top:6px }
+#welcomeTools { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:13px 0 8px }
+#welcomeTools button { padding:8px 12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); text-align:left }
+#welcomeTools [aria-pressed=true] { color:var(--accent); background:var(--selected); border-color:var(--accent) }
+#welcomeTools small { margin-top:1px }
+#welcomeStep { padding:11px 14px; border-radius:10px; background:var(--subtle) }
+#welcomeStep p { margin-top:4px }
+#welcomeStep[data-verified=true] { background:light-dark(#ddf3e8,#1b453f); color:var(--success) }
+#providers>article:not([hidden]):first-of-type,#providers>article[hidden]+article { border-top:0 }
 #pausedSetup { color:var(--gold); background:var(--gold-bg); font-size:12px; text-align:left; width:100%; padding:8px 12px; border-radius:9px; margin:0 0 8px }
 #pausedSetup:hover { text-decoration:underline }
 #done { padding:7px 18px; border-radius:8px }
@@ -79,6 +92,18 @@ kbd { padding:0 4px; border:1px solid var(--border); border-radius:4px; backgrou
 #tabs { display:flex; gap:3px; margin:2px 24px 10px; background:var(--subtle); padding:3px; border-radius:11px }
 #tabs button { flex:1; font-size:13px; border-radius:8px; color:var(--muted) }
 #tabs [aria-selected=true] { background:var(--card); box-shadow:0 1px 3px #11112630; color:var(--ink) }
+select { background:var(--input); color:var(--ink); border:1px solid var(--border); padding:6px 8px; border-radius:7px; font:inherit; font-size:12px; cursor:pointer }
+#soundControls summary { cursor:pointer; padding:11px 16px }
+#soundControls summary:focus-visible { outline-offset:-3px }
+#soundSummary { color:var(--muted); font-size:12px; float:right; margin-top:2px }
+#soundControls>small { margin:0; padding:10px 16px }
+#sounds { padding:5px 16px }
+.sound { display:grid; grid-template-columns:88px minmax(0,1fr) 46px auto; align-items:center; gap:9px; padding:6px 0 }
+.sound label { font-size:13px }
+.sound input { width:100%; margin:0; accent-color:var(--action); cursor:pointer }
+.sound output { text-align:right; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums }
+.sound button { background:var(--selected) }
+.kind.failed { background:var(--subtle); color:var(--danger) }
 #snooze { display:flex; gap:4px }
 #notifications button { font-size:12px; padding:5px 8px; border-radius:7px; white-space:nowrap }
 #snooze button,.mute { background:var(--selected) }
@@ -107,4 +132,7 @@ kbd { padding:0 4px; border:1px solid var(--border); border-radius:4px; backgrou
   main,header,footer { padding-inline:16px }
   #tabs,#error { margin-inline:16px }
   #notifications button { padding-inline:6px }
+  .keys { gap:7px }
+  .keys .record { max-width:135px; padding-inline:7px }
+  .sound { gap:6px }
 }
