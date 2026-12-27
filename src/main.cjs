@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, dialog, screen, ipcMain, Menu, clipboard, globalShortcut } = require('electron');
+const { app, BrowserWindow, dialog, screen, powerMonitor, ipcMain, Menu, clipboard, globalShortcut } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -18,11 +18,17 @@ const { createLive } = require('./live.cjs');
 const { openCodex } = require('./transport.cjs');
 const { modelPicker } = require('./models.cjs');
 const models = modelPicker(stateDir());
+const { createNotifications } = require('./notifications.cjs');
 const { appearanceStore } = require('./appearance.cjs');
 const appearance = appearanceStore(stateDir());
 const legacy = !!process.env.BINDY_REPO;
 const privateMode = process.env.BINDY_PRIVATE === '1';
 const alertsOnly = privateMode || process.env.BINDY_ALERTS_ONLY === '1';
+const notifications = createNotifications({dir:stateDir(),privateMode,onChange(){
+  control?.notificationsChanged?.();
+  if (live && win && !win.isDestroyed()) win.webContents.send('muted-projects',mutedProjects());
+}});
+function mutedProjects() { return notifications.snapshot().muted.map(p=>p.id); }
 let connection = {state:'offline',detail:'Not listening for alerts.'};
 let codexReview = false, lastState;
 function onCodexStatus(status) {
@@ -61,10 +67,19 @@ let keys, control, closePipe, live = false, startupError = '';
 const backlog = new Inbox();
 const routes = new Map();
 const mac = process.platform === 'darwin';
-function quickAsk() {
-  if (!win || win.isDestroyed()) return;
-  win.webContents.send('open-ask');
+let requestedView = null, closing = false;
+function requestView(view) {
+  if (legacy || closing) return;
+  cancelRelease();
+  if (!live) {
+    requestedView = view;
+    ensureWindow();
+    return;
+  }
+  if (view==='open-alerts') win.show();
+  win.webContents.send(view);
 }
+function quickAsk() { requestView('open-ask'); }
 function focusQuickAsk() {
   if (win.isMinimized()) win.restore();
   if (compact) return;
@@ -76,12 +91,30 @@ function focusQuickAsk() {
   win.webContents.focus();
 }
 function receive(event) {
+  if (closing) return;
+  const silenced = notifications.record(event);
+  if (silenced && event.kind === 'done' && !event.ticket) return;
+  // The optional Claude hook is synchronous. Quiet mode must not hold the
+  // terminal open waiting for an invisible decision or grant permission.
+  if (silenced && event.ticket && claude.has(event.ticket)) {
+    claude.submit(event.ticket,{decision:'terminal'});
+    return;
+  }
+  event.silenced = silenced;
   if (privateMode) {
+    delete event.projectId;
     event.text = ''; event.project = '';
     delete event.threadId; delete event.turnId; delete event.target;
   }
-  if (!live) { backlog.add(event); return; }
+  if (!live) {
+    const added = backlog.add(event);
+    control?.setCount(backlog.items.length);
+    if (added && !silenced && event.kind !== 'closed') ensureWindow();
+    return;
+  }
+  cancelRelease();
   showNotice(event);
+  scheduleRelease();
 }
 function showNotice(event) {
   if (!win || win.isDestroyed()) return;
@@ -113,13 +146,53 @@ delete process.env.BINDY_REPO;
 let win, job, provider = null, session = null, dragging = null;
 let pending = false;
 let compact = true, painted = false;
+let releaseTimer, revision = 0, corner, sleepingChat = null;
+function canHide() {
+  return !legacy && appearance.get().hideIdle && (control?.hasTray || keys?.registered);
+}
+function cancelRelease() {
+  clearTimeout(releaseTimer);
+  releaseTimer = null;
+  revision++;
+}
+function canRelease() {
+  return !closing && live && compact && !job && !pending && !startupError &&
+    canHide() && win && !win.isDestroyed() && !win.isVisible();
+}
+function scheduleRelease() {
+  if (releaseTimer || !canRelease()) return;
+  releaseTimer = setTimeout(()=>{
+    releaseTimer = null;
+    if (canRelease()) win.webContents.send('idle-check',revision);
+  },15000);
+  releaseTimer.unref();
+}
+// The renderer owns unsent text, chat output and reply drafts. Release it
+// only after a fresh all-clear. New alerts and explicit opens invalidate it.
+message('idle-ready', (token,chat)=>{
+  if (token!==revision || !canRelease()) return;
+  // Conversation state is inert text in this process, never serialized to disk.
+  // Requests with open decisions and active jobs keep their original renderer.
+  sleepingChat = chat;
+  const panel = win;
+  const b = panel.getBounds();
+  corner = {right:b.x+b.width,bottom:b.y+b.height};
+  live = painted = false;
+  win = null;
+  routes.clear();
+  dragging = null;
+  panel.destroy();
+});
 function syncVisibility() {
   // Wait for the renderer to send the initial layout. Showing on the first
   // paint alone can flash the full Quick ask window during a hidden launch.
   if (!painted || !live || !win || win.isDestroyed()) return;
-  if (!legacy && compact && appearance.get().hideIdle && (control?.hasTray || keys?.registered)) {
+  if (compact && canHide()) {
     if (win.isVisible()) win.hide();
-  } else if (!win.isVisible()) {
+    scheduleRelease();
+  } else {
+    cancelRelease();
+    if (win.isVisible()) return;
     if (legacy && !quiet) win.show();
     else win.showInactive();
   }
@@ -142,15 +215,21 @@ function fit(x, y, width, height) {
     width, height });
 }
 message('info', () => {
-  const detail = { repo, failure, legacy, connection, appearance:appearance.get(), modelPreferences:models.selected(), registered:!!keys?.registered, shortcut:keys?.shortcut || '', startupError, mac, custom: custom && path.isAbsolute(custom) ? path.basename(custom) : null };
+  const detail = { repo, failure, sleepingChat, legacy, connection, muted:mutedProjects(), appearance:appearance.get(), modelPreferences:models.selected(), registered:!!keys?.registered, shortcut:keys?.shortcut || '', startupError, mac, custom: custom && path.isAbsolute(custom) ? path.basename(custom) : null };
   failure = null;
   return detail;
 });
 message('ready', () => {
+  sleepingChat = null;
   live = true;
   syncVisibility();
   win.webContents.send('connection-changed',connection);
   for (const event of backlog.items.splice(0).reverse()) showNotice(event);
+  if (requestedView) {
+    const view = requestedView;
+    requestedView = null;
+    requestView(view);
+  }
 });
 message('respond', (ticket,input) => {
   if (alertsOnly || legacy || typeof ticket !== 'string' || ticket.length !== 36)
@@ -162,7 +241,14 @@ message('model', (agent,value) => {
   try { busy(); models.choose(agent,value); return {ok:true}; }
   catch (e) { return {ok:false,error:e.message}; }
 });
-message('settings', () => control?.openSettings());
+message('settings', section => control?.openSettings(section==='notifications' ? section : 'general'));
+message('mute-project', (projectId,enable) => {
+  if (typeof enable !== 'boolean' || privateMode) return {error:'Project muting unavailable.'};
+  try {
+    notifications.change({type:enable?'mute':'unmute',projectId});
+    return {muted:mutedProjects()};
+  } catch (err) { return {error:err.message}; }
+});
 message('count', n => control?.setCount(n));
 message('detach', () => { busy(); repo = null; reset(); });
 message('terminal', (term, route) => {
@@ -239,11 +325,43 @@ message('ask', async ({ agent, prompt, write, model = '' }) => {
     return { text: result.text, resumable: !!session };
   } catch (err) {
     return { error: err.message || 'The CLI stopped.' };
-  } finally { job = null; pending = false; }
+  } finally { job = null; pending = false; scheduleRelease(); }
 });
 
-app.whenReady().then(() => {
+function ensureWindow() {
+  if (closing || (win && !win.isDestroyed())) return;
   const r = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  compact = true;
+  live = painted = false;
+  win = new BrowserWindow({
+    width: 432, height: 520, x: r.x + r.width - 462, y: r.y + r.height - 540,
+    title: 'Bindy', show: false, frame: false, transparent: true, hasShadow: false,
+    resizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
+      nodeIntegration: false, spellcheck: false, partition: 'bindy'
+    }
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', e => e.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_w, _p, reply) => reply(false));
+  if (corner) fit(corner.right-432,corner.bottom-520,432,520);
+  if (mac && !legacy)
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType:true });
+  const panel = win;
+  panel.once('closed',()=>{
+    if (win!==panel) return;
+    win=null;
+    live=painted=false;
+    if (!closing) app.quit();
+  });
+  panel.once('ready-to-show', () => {
+    if (win===panel) { painted=true; syncVisibility(); }
+  });
+  panel.loadFile(index);
+}
+
+app.whenReady().then(() => {
   if (!legacy) {
     try { closePipe = listen(routeHook); }
     catch (err) {
@@ -259,56 +377,44 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{ role: 'appMenu' }] : []), { role: 'editMenu' }, { role: 'windowMenu' }
   ]));
-  win = new BrowserWindow({
-    width: 432, height: 520, x: r.x + r.width - 462, y: r.y + r.height - 540,
-    title: 'Bindy', show: false, frame: false, transparent: true, hasShadow: false,
-    resizable: false, maximizable: false, fullscreenable: false, alwaysOnTop: true, autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true,
-      nodeIntegration: false, spellcheck: false, partition: 'bindy'
-    }
-  });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', e => e.preventDefault());
-  win.webContents.session.setPermissionRequestHandler((_w, _p, reply) => reply(false));
   if (!legacy) {
-    if (mac) {
-      app.setActivationPolicy('accessory');
-      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType:true });
-    }
+    if (mac) app.setActivationPolicy('accessory');
     control = controls({
-      keys, quickAsk, refreshClaude, onCodexStatus, online:!!closePipe, initialConnection:connection, appearance,
+      keys, quickAsk, refreshClaude, onCodexStatus, notifications, online:!!closePipe, initialConnection:connection, appearance,
       onAppearance:value=>{
-        win.webContents.send('appearance-changed',value);
+        if (!value.hideIdle) ensureWindow();
+        if (live) win.webContents.send('appearance-changed',value);
         syncVisibility();
       },
       onKey:data=>{
         if (data.registered && closePipe) startupError = '';
-        win.webContents.send('shortcut-changed',{ ...data, startupError });
+        if (live) win.webContents.send('shortcut-changed',{ ...data, startupError });
       },
-      onAlerts:() => {
-        win.show();
-        win.webContents.send('open-alerts');
-      }
+      onAlerts:() => requestView('open-alerts')
     });
     try {
       if (inspectHooks('codex').configured==='installed')
         void providerStatus('codex').then(onCodexStatus).catch(()=>{});
     } catch { /* Report configuration issues in Settings. */ }
+    powerMonitor.on('resume',()=>control?.notificationsChanged?.());
     // Do not leave the clip on a disconnected monitor.
     const refit = () => {
-      if (win.isDestroyed()) return;
+      if (!win || win.isDestroyed()) return;
       const {x,y,width,height} = win.getBounds();
       fit(x,y,width,height);
     };
     screen.on('display-removed', refit);
     screen.on('display-metrics-changed', refit);
   }
-  win.once('ready-to-show', () => { painted=true; syncVisibility(); });
-  win.loadFile(index);
-  app.on('activate', () => { if (!legacy && live && painted && !win.isVisible() && !BrowserWindow.getFocusedWindow()) quickAsk(); });
+  if (!canHide() || startupError) ensureWindow();
+  app.on('activate', () => {
+    if (!legacy && !win?.isVisible() && !BrowserWindow.getFocusedWindow()) quickAsk();
+  });
 });
 app.on('before-quit', () => {
+  closing = true;
+  cancelRelease();
+  notifications.dispose();
   job?.stop();
   keys?.dispose();
   claude.close();
@@ -316,7 +422,8 @@ app.on('before-quit', () => {
   control?.dispose();
   closePipe?.();
 });
-app.on('window-all-closed', () => app.quit());
+// An idle resident can have just the menu icon and no BrowserWindow.
+app.on('window-all-closed', () => { if (legacy) app.quit(); });
 
 // Used by the native integration test to invoke the same actions as the menu.
 module.exports = { quickAsk };

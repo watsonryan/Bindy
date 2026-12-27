@@ -36,8 +36,8 @@ class Inbox {
     const uncertain = event.receipt === 'uncertain';
     if (!uncertain && !event.sent && !old.sending) return;
     // No answer drafts or command details live on in a receipt.
-    const {app, project, key, threadId, term, terminal, route, target, label} = old;
-    const receipt = {app, project, key, threadId, term, terminal, route, target, label,
+    const {app, project, projectId, key, threadId, term, terminal, route, target, label} = old;
+    const receipt = {app, project, projectId, silenced:!!(event.silenced || old.silenced), key, threadId, term, terminal, route, target, label,
       kind:'done', time:event.time, uncertain, text:event.reason,
       receipt: uncertain ? 'Delivery uncertain.' : !event.sent ? 'Request closed.' :
         event.receipt === 'forwarded' ? 'Reply sent to hook.' :

@@ -1,0 +1,157 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { normalize } = require('../src/events.cjs');
+const { createNotifications } = require('../src/notifications.cjs');
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'bindy-notifications-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  function open(options) {
+    const store = createNotifications({dir,...options});
+    t.after(()=>store.dispose());
+    return store;
+  }
+  return {dir,file:path.join(dir,'notifications.json'),open};
+}
+const notice = (cwd='/private/one/orbit',time=1)=> normalize('codex',{
+  hook_event_name:'Stop',session_id:'private-chat',cwd,last_assistant_message:'Checks passed.'
+},{},time);
+
+test('history contains only recent display data and never writes alert content to disk', t=>{
+  const {dir,open} = fixture(t);
+  const notifications = open();
+  const event = notice();
+  for (let time=1;time<=52;time++) notifications.record({...event,time});
+  const history = notifications.snapshot().history;
+  assert.equal(history.length,50);
+  assert.equal(history[0].time,52);
+  assert.equal(history.at(-1).time,3);
+  assert.equal(history[0].text,'Checks passed.');
+  history[0].project='mutated';
+  assert.equal(notifications.snapshot().history[0].project,'orbit');
+  assert.deepEqual(open().snapshot().history,[]);
+  assert.deepEqual(fs.readdirSync(dir),[]);
+});
+
+test('live and passive echoes coalesce without leaking commands, routing IDs or secret prompts', t=>{
+  const store = fixture(t).open();
+  const event = {...notice(),kind:'approval',text:'run private-command',call:'private-call',
+    threadId:'private-thread',turnId:'private-turn',target:'private-tab',route:'private-route'};
+  store.record(event);
+  store.record({...event,ticket:'private-ticket',time:2,action:{command:'private-command'}});
+  store.record({...event,kind:'watch'});
+  store.record({kind:'closed',ticket:'private-ticket'});
+  store.record({...event,kind:'question',text:'Your password?'});
+  const {history}=store.snapshot();
+  assert.equal(history.length,2);
+  assert.equal(history[0].text,'');
+  assert.equal(history[1].text,'');
+  assert.doesNotMatch(JSON.stringify(history),/private|password/);
+  store.record({...event,turnId:'different-turn'});
+  assert.equal(store.snapshot().history.length,3);
+});
+
+test('project mute survives restart and clear history, including same-name folders', t=>{
+  const {file,open} = fixture(t);
+  const store = open();
+  const alert = notice();
+  const other = notice('/private/two/orbit');
+  assert.throws(()=>store.change({type:'mute',projectId:other.projectId}));
+  assert.equal(store.record(alert),false);
+  const next = store.change({type:'mute',projectId:alert.projectId,name:'forged'});
+  assert.deepEqual(next.muted,[{id:alert.projectId,name:'orbit'}]);
+  next.muted[0].name='mutated externally';
+  assert.equal(store.snapshot().muted[0].name,'orbit');
+  assert.equal(store.record({...alert,time:2}),true);
+  assert.equal(store.record(other),false);
+  assert.deepEqual(store.snapshot().history.map(e=>e.silenced),[false,true,false]);
+  assert.equal(store.change({type:'clear'}).history.length,0);
+  assert.equal(fs.statSync(file).mode & 0o777,0o600);
+  assert.doesNotMatch(fs.readFileSync(file,'utf8'),/private|history|Checks passed/);
+  const reloaded=open();
+  assert.equal(reloaded.record(alert),true);
+  reloaded.change({type:'unmute',projectId:alert.projectId});
+  assert.equal(reloaded.record({...alert,time:3}),false);
+});
+
+test('private mode hides mute names, project identifiers, user-defined sources and previews', t=>{
+  const {open} = fixture(t);
+  const alert = notice();
+  const store = open();
+  store.record(alert);
+  store.change({type:'mute',projectId:alert.projectId});
+  const hidden = open({privateMode:true});
+  assert.equal(hidden.record({...alert,provider:'api',app:'private-agent'}),true);
+  const snap = hidden.snapshot();
+  assert(snap.private);
+  assert.deepEqual(snap.muted,[]);
+  assert.equal(snap.history[0].project,'');
+  assert.equal(snap.history[0].projectId,'');
+  assert.equal(snap.history[0].text,'');
+  assert(!JSON.stringify(snap).includes(alert.projectId));
+  assert.doesNotMatch(JSON.stringify(snap.history),/private|orbit|Checks passed/);
+  assert.throws(()=>hidden.change({type:'unmute',projectId:alert.projectId}));
+  hidden.change({type:'dnd',enabled:true});
+  assert.equal(open().snapshot().muted.length,1);
+});
+
+test('snooze supersedes Do Not Disturb, resumes after restart and expires exactly once', t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1_800_000_000_000});
+  const {open} = fixture(t);
+  const store = open();
+  assert(store.change({type:'dnd',enabled:true}).dnd);
+  assert(store.record(notice()));
+  assert(open().snapshot().dnd);
+  const {dnd,until}=store.change({type:'snooze',minutes:15});
+  assert(!dnd);
+  assert.equal(until,Date.now()+900000);
+  store.dispose();
+  let changes=0;
+  const restarted = open({onChange:()=>changes++});
+  assert.equal(restarted.snapshot().until,until);
+  t.mock.timers.tick(899999);
+  assert(restarted.record(notice()));
+  assert.equal(changes,1);
+  t.mock.timers.tick(1);
+  assert.equal(changes,2);
+  assert.equal(restarted.snapshot().until,0);
+  assert.equal(open().snapshot().until,0);
+  assert.equal(restarted.record({...notice(),time:3}),false);
+  assert.deepEqual(restarted.snapshot().history.map(e=>e.silenced),[false,true]);
+  t.mock.timers.tick(1000);
+  assert.equal(changes,3);
+});
+
+test('resume cancels snooze and DND independently of project mutes', t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1_800_000_000_000});
+  let changes=0;
+  const store=fixture(t).open({onChange:()=>changes++});
+  for (const minutes of [15,30,60,240])
+    assert.equal(store.change({type:'snooze',minutes}).until,Date.now()+minutes*60000);
+  store.change({type:'resume'});
+  assert(!store.record(notice()));
+  store.change({type:'snooze',minutes:30});
+  store.change({type:'dnd',enabled:true});
+  assert.equal(store.snapshot().until,0);
+  assert(!store.change({type:'resume'}).dnd);
+  const before=changes;
+  t.mock.timers.tick(4*3600000);
+  assert.equal(changes,before);
+});
+
+test('invalid edits and failed writes do not change active preferences', t=>{
+  const {open,file} = fixture(t);
+  const store=open();
+  const before=store.snapshot();
+  for (const value of [null,'yes',{type:'dnd',enabled:1},{type:'snooze',minutes:'15'},
+    {type:'snooze',minutes:1},{type:'mute',projectId:''},{type:'restart'}])
+    assert.throws(()=>store.change(value));
+  fs.mkdirSync(file);
+  assert.throws(()=>store.change({type:'dnd',enabled:true}));
+  assert.deepEqual(store.snapshot(),before);
+  assert.deepEqual(open().snapshot(),before);
+});

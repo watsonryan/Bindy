@@ -22,7 +22,7 @@ if (!process.versions.electron) {
     });
     if (proc.error) throw proc.error;
     process.exitCode = proc.status ?? 1;
-  } finally { fs.rmSync(dir, { recursive:true, force:true }); }
+  } finally { fs.rmSync(dir, { recursive:true, force:true,maxRetries:4 }); }
 } else {
   const { app, globalShortcut } = require('electron');
   globalShortcut.register = () => true;

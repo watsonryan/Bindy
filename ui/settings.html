@@ -13,65 +13,114 @@
     <div class="brand"><svg viewBox="0 0 44 30" aria-hidden="true"><path d="M2 11h4M38 11h4M19 13q3-3 6 0"/><circle cx="12" cy="15" r="8"/><circle cx="32" cy="15" r="8"/></svg>Bindy</div>
     <span class="pill" id="online">Connecting…</span>
   </header>
+  <div id="tabs" role="tablist" aria-label="Settings" hidden>
+    <button role="tab" id="generalTab" aria-controls="general" aria-selected="true">General</button>
+    <button role="tab" id="notificationsTab" aria-controls="notifications" aria-selected="false" tabindex="-1">Notifications</button>
+  </div>
+  <p id="error" role="alert" hidden></p>
   <main>
-    <h1>Preferences</h1>
-    <section class="card">
-      <div class="row">
-        <div><b>Quick ask</b><small id="keyhelp">Click the shortcut to change it.</small></div>
-        <div class="keys"><button id="record" aria-label="Record shortcut"></button><button id="reset" aria-label="Reset shortcut" title="Restore default shortcut">↺</button></div>
-      </div>
-      <label class="row" for="login">
-        <span><b>Open at login</b><small>Start the paperclip when you sign in.</small></span>
-        <input id="login" type="checkbox" role="switch">
-      </label>
-    </section>
-    <h1 class="heading">Appearance</h1>
-    <section class="card" id="appearance">
-      <div class="row">
-        <b>Theme</b>
-        <div class="themes" role="group" aria-label="Theme">
-          <label><input type="radio" name="theme" value="auto">Auto</label>
-          <label><input type="radio" name="theme" value="light">Light</label>
-          <label><input type="radio" name="theme" value="dark">Dark</label>
+    <div id="general" role="tabpanel" aria-labelledby="generalTab">
+      <h1>Preferences</h1>
+      <section class="card">
+        <div class="row">
+          <div><b>Quick ask</b><small id="keyhelp">Click the shortcut to change it.</small></div>
+          <div class="keys"><button id="record" aria-label="Record shortcut"></button><button id="reset" aria-label="Reset shortcut" title="Restore default shortcut">↺</button></div>
         </div>
-      </div>
+        <label class="row" for="login">
+          <span><b>Open at login</b><small>Start the paperclip when you sign in.</small></span>
+          <input id="login" type="checkbox" role="switch">
+        </label>
+      </section>
+      <h1 class="heading">Appearance</h1>
+      <section class="card" id="appearance">
+        <div class="row">
+          <b>Theme</b>
+          <div class="themes" role="group" aria-label="Theme">
+            <label><input type="radio" name="theme" value="auto">Auto</label>
+            <label><input type="radio" name="theme" value="light">Light</label>
+            <label><input type="radio" name="theme" value="dark">Dark</label>
+          </div>
+        </div>
+        <div class="row">
+          <b>Accent &amp; glasses</b>
+          <div class="swatches" role="group" aria-label="Accent and glasses">
+            <input type="radio" name="accent" value="blue" aria-label="Blue" title="Blue">
+            <input type="radio" name="accent" value="plum" aria-label="Plum" title="Plum">
+            <input type="radio" name="accent" value="teal" aria-label="Teal" title="Teal">
+          </div>
+        </div>
+        <label class="row" for="hideIdle">
+          <span><b>Hide when idle</b><small>Show Bindy for alerts and Quick ask.</small></span>
+          <input id="hideIdle" name="hideIdle" type="checkbox" role="switch">
+        </label>
+        <label class="row" for="animate">
+          <span><b>Animate paperclip</b><small id="motionHint"></small></span>
+          <input id="animate" name="animate" type="checkbox" role="switch">
+        </label>
+      </section>
+      <div class="row heading"><h1>Terminal hooks</h1><button id="refresh">Refresh</button></div>
+      <p id="connection" role="status"></p>
+      <section class="card" id="providers" aria-live="polite">
+        <article id="codex">
+          <div class="row"><b>Codex <span></span></b><span class="pill">Checking…</span></div>
+          <p></p><small></small>
+          <div class="actions" hidden><button data-hook="codex">Install</button><button data-hook="removeCodex">Remove</button></div>
+        </article>
+        <article id="claude">
+          <div class="row"><b>Claude Code <span></span></b><span class="pill">Checking…</span></div>
+          <p></p><small></small>
+          <div class="actions" hidden>
+            <button data-hook="claude">Install alerts</button><button data-hook="interactive">Enable replies</button><button data-hook="removeClaude">Remove</button>
+          </div>
+        </article>
+      </section>
+      <p id="hookResult" role="status"></p>
+    </div>
+    <div id="notifications" role="tabpanel" aria-labelledby="notificationsTab" hidden>
       <div class="row">
-        <b>Accent &amp; glasses</b>
-        <div class="swatches" role="group" aria-label="Accent and glasses">
-          <input type="radio" name="accent" value="blue" aria-label="Blue" title="Blue">
-          <input type="radio" name="accent" value="plum" aria-label="Plum" title="Plum">
-          <input type="radio" name="accent" value="teal" aria-label="Teal" title="Teal">
-        </div>
+        <h1>Pop-ups</h1>
+        <span class="pill" id="quietStatus" role="status"></span>
       </div>
-      <label class="row" for="hideIdle">
-        <span><b>Hide when idle</b><small>Show Bindy for alerts and Quick ask.</small></span>
-        <input id="hideIdle" name="hideIdle" type="checkbox" role="switch">
-      </label>
-      <label class="row" for="animate">
-        <span><b>Animate paperclip</b><small id="motionHint"></small></span>
-        <input id="animate" name="animate" type="checkbox" role="switch">
-      </label>
-    </section>
-    <p id="error" role="alert" hidden></p>
-    <div class="row heading"><h1>Terminal hooks</h1><button id="refresh">Refresh</button></div>
-    <p id="connection" role="status"></p>
-    <section class="card" id="providers" aria-live="polite">
-      <article id="codex">
-        <div class="row"><b>Codex <span></span></b><span class="pill">Checking…</span></div>
-        <p></p><small></small>
-        <div class="actions" hidden><button data-hook="codex">Install</button><button data-hook="removeCodex">Remove</button></div>
-      </article>
-      <article id="claude">
-        <div class="row"><b>Claude Code <span></span></b><span class="pill">Checking…</span></div>
-        <p></p><small></small>
-        <div class="actions" hidden>
-          <button data-hook="claude">Install alerts</button><button data-hook="interactive">Enable replies</button><button data-hook="removeClaude">Remove</button>
+      <section class="card" id="quietControls">
+        <label class="row" for="dnd">
+          <span><b>Do Not Disturb</b><small>Pause pop-ups until you turn this off.</small></span>
+          <input id="dnd" type="checkbox" role="switch">
+        </label>
+        <div class="row">
+          <b>Snooze</b>
+          <div id="snooze" role="group" aria-label="Snooze for">
+            <button data-minutes="15">15 min</button>
+            <button data-minutes="30">30 min</button>
+            <button data-minutes="60">1 hr</button>
+            <button data-minutes="240">4 hr</button>
+          </div>
         </div>
-      </article>
-    </section>
-    <p id="hookResult" role="status"></p>
-    <footer><p>Only verified requests allow direct replies. Other alerts open in your terminal. <span id="privacy"></span></p><button id="done">Done</button></footer>
+        <div class="row" id="paused" hidden>
+          <small>Check your terminal for requests.</small>
+          <button id="resume">Resume now</button>
+        </div>
+      </section>
+      <section id="muted" class="heading" hidden>
+        <h1>Muted projects <span id="mutedTotal"></span></h1>
+        <div class="card" id="mutedList"></div>
+      </section>
+      <div class="row heading">
+        <h1>History <span id="total"></span></h1>
+        <button id="clearHistory">Clear history</button>
+      </div>
+      <p class="hint" id="historyHint"></p>
+      <div class="card" id="empty">
+        <b>No notifications yet</b>
+        <small>Questions, approvals and finished turns will appear here.</small>
+      </div>
+      <ol class="card" id="history" aria-label="Notification history" hidden></ol>
+    </div>
   </main>
+  <footer>
+    <p id="generalHelp">Only verified requests allow direct replies. Other alerts open in your terminal. <span id="privacy"></span></p>
+    <p id="notificationsHelp" hidden>History is read-only. Clearing it leaves pending requests in your inbox.</p>
+    <button id="done">Done</button>
+  </footer>
   <script src="settings.js"></script>
 </body>
 </html>

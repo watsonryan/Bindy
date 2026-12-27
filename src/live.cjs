@@ -1,10 +1,9 @@
 'use strict';
 // A hook is only a routing hint. Only a live, verified Codex connection can
 // mint a reply ticket. No request IDs, commands or paths come from the UI.
-const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { describe, answer, safeText } = require('./decisions.cjs');
-const { callDigest, normalize } = require('./events.cjs');
+const { callDigest, normalize, projectInfo } = require('./events.cjs');
 const { version } = require('../package.json');
 
 const isId = id => Number.isSafeInteger(id) || (typeof id === 'string' && id.length > 0 && id.length < 512);
@@ -133,7 +132,7 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     else link.requests.set(rec.rpc.id, rec);
     const event = {
       app:'Codex', provider:'codex', time:Date.now(), threadId:link.id, turnId:rec.turn, key:link.hint.key,
-      project:link.project, term:link.hint.term, ticket, kind:action.kind, action,
+      ...link.projectInfo, term:link.hint.term, ticket, kind:action.kind, action,
       text:action.kind === 'question' ? action.questions[0].question : action.reason,
       guessed:!!rec.follow, label:link.label
     };
@@ -245,7 +244,6 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     send(link,{method:'initialized',params:{}});
     if (!await loaded(link)) throw Error('Thread is not loaded in this local server.');
     const thread = await metadata(link);
-    link.project = path.basename(thread.cwd || '') || link.hint.project;
     link.label = typeof thread.name === 'string' ? thread.name.slice(0,100) : '';
     link.resuming = true;
     // The first UserPromptSubmit hook may precede persistence of a brand
@@ -267,6 +265,9 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     if (link.closed) return;
     const joined = verify(link,result?.thread);
     link.cwd = joined.cwd ?? thread.cwd;
+    link.projectInfo = projectInfo(link.cwd);
+    if (!link.projectInfo.projectId)
+      link.projectInfo = {project:link.hint.project, projectId:link.hint.projectId};
     link.ready = true;
     state('Connected to Codex.');
     for (const event of link.waiting.splice(0)) incoming(link,event);

@@ -4,7 +4,8 @@
 }
 * { box-sizing:border-box }
 body,p,h1 { margin:0 }
-main { padding:0 24px 18px }
+body { display:flex; flex-direction:column; height:100vh }
+main { padding:2px 24px 12px; overflow:auto; flex:1 }
 header,.row,footer,.keys,.brand { display:flex; align-items:center; justify-content:space-between; gap:10px }
 header { padding:18px 24px 12px }
 .brand { font-size:24px; font-weight:750; letter-spacing:-1px }
@@ -31,10 +32,10 @@ input[role=switch] { appearance:none; width:36px; height:22px; flex-shrink:0; bo
 input[role=switch]:checked { background:var(--action) }
 input[role=switch]::before { display:block; content:""; background:white; width:16px; height:16px; border-radius:50%; box-shadow:0 1px 3px #0003 }
 input[role=switch]:checked::before { transform:translateX(14px) }
-#error { color:var(--danger); margin-top:13px }
+#error { color:var(--danger); margin:0 24px 8px }
 #refresh { font-size:12px }
 #done { padding:7px 18px; border-radius:8px }
-footer { margin-top:18px }
+footer { padding:12px 24px 16px; border-top:1px solid var(--line) }
 footer p { margin:0; max-width:330px }
 #connection { color:var(--muted); font-size:12px; margin:0 0 9px }
 #appearance .row { padding-block:9px }
@@ -56,3 +57,35 @@ footer p { margin:0; max-width:330px }
 .actions button:last-child { color:var(--danger); margin-left:auto }
 #hookResult { color:var(--accent) }
 #hookResult:empty { display:none }
+#tabs { display:flex; gap:3px; margin:2px 24px 10px; background:var(--subtle); padding:3px; border-radius:11px }
+#tabs button { flex:1; font-size:13px; border-radius:8px; color:var(--muted) }
+#tabs [aria-selected=true] { background:var(--card); box-shadow:0 1px 3px #11112630; color:var(--ink) }
+#snooze { display:flex; gap:4px }
+#notifications button { font-size:12px; padding:5px 8px; border-radius:7px; white-space:nowrap }
+#snooze button,.mute { background:var(--selected) }
+#notifications button:hover { background:var(--action); color:white }
+#paused { background:var(--selected); padding-block:7px }
+#paused small { margin:0 }
+#mutedList { max-height:142px; overflow:auto }
+#mutedList .row { padding-block:8px }
+.name { overflow-wrap:anywhere; unicode-bidi:plaintext }
+#total,#mutedTotal { letter-spacing:0; font-weight:450 }
+.hint { color:var(--muted); font-size:12px; margin:1px 0 9px }
+#empty { padding:25px 20px; text-align:center }
+#history { list-style:none; padding:0; margin:0 }
+#history li { display:flex; gap:12px; padding:13px 16px }
+.kind { border-radius:50%; width:24px; height:24px; flex:none; display:grid; place-content:center; font-size:15px; font-weight:750; background:var(--selected); color:var(--accent) }
+.kind.approval { background:var(--gold-bg); color:var(--gold) }
+.kind.done { background:var(--subtle); color:var(--muted); font-size:10px }
+.entry { flex:1; min-width:0 }
+.entry time,.meta,.project { font-size:12px; color:var(--muted) }
+.entry time { font-variant-numeric:tabular-nums }
+.entry p { unicode-bidi:plaintext }
+.meta { margin-top:2px; overflow-wrap:anywhere }
+.quiet { font-weight:600; margin-left:9px; color:var(--gold) }
+.project { margin-top:7px; font-weight:600 }
+@media (max-width:465px) {
+  main,header,footer { padding-inline:16px }
+  #tabs,#error { margin-inline:16px }
+  #notifications button { padding-inline:6px }
+}

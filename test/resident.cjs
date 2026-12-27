@@ -37,7 +37,7 @@ if (!process.versions.electron) {
     });
     if (proc.error) throw proc.error;
     process.exitCode = proc.status ?? 1;
-  } finally { fs.rmSync(dir, {recursive:true,force:true}); }
+  } finally { fs.rmSync(dir, {recursive:true,force:true,maxRetries:4}); }
 } else {
   const { app, globalShortcut, dialog } = require('electron');
   const dir = process.env.BINDY_HOME;
@@ -58,6 +58,7 @@ if (!process.versions.electron) {
     assert.equal(result.stdout, provider === 'codex' ? '{}\n' : '');
   }
 
+  const approval = {hook_event_name:'PermissionRequest',tool_name:'Bash',tool_input:{description:'Run the orbit tests'}};
   app.once('browser-window-created', (_, win) => {
     // Keep scripted input separate from real desktop keyboard and mouse events.
     // test:native exercises OS window focus with its own short-lived profile.
@@ -77,7 +78,6 @@ if (!process.versions.electron) {
     }
     const collapsed = "$('bubble').hidden && innerWidth===154";
     const chat = "!$('chat').hidden && !$('bubble').hidden && $('notice').hidden && document.activeElement===$('prompt')";
-    const approval = {hook_event_name:'PermissionRequest',tool_name:'Bash',tool_input:{description:'Run the orbit tests'}};
     async function expectNotice(kind, text) {
       await waitFor("!$('notice').hidden && !$('bubble').hidden && $('notice').dataset.kind===" + JSON.stringify(kind));
       assert((await exec("$('noticeText').textContent")).includes(text));
@@ -87,10 +87,8 @@ if (!process.versions.electron) {
       try {
         const shortcut = keys.get('CommandOrControl+Shift+Space');
         assert.equal(typeof shortcut, 'function');
-        await waitFor(collapsed);
-        assert.equal(passive,0,'no flash on hidden startup');
-        notify('codex', approval);
         await expectNotice('approval','Run the orbit tests');
+        for (let n=0; !visible && n<50; n++) await sleep(30);
         assert(visible && passive===1 && !active,'approval should appear without focus');
         assert(await exec("!$('settings').hidden && $('route').textContent.includes('Terminal only')"));
         await exec("$('dismiss').click()");
@@ -170,4 +168,9 @@ if (!process.versions.electron) {
     });
   });
   require('../src/main.cjs');
+  app.whenReady().then(async()=>{
+    await sleep(250);
+    assert.equal(require('electron').BrowserWindow.getAllWindows().length,0,'idle launch should not create a renderer');
+    notify('codex', approval);
+  }).catch(e=>{ console.error(e);app.exit(1); });
 }

@@ -1,6 +1,7 @@
 'use strict';
 const api=window.preferences, $=id=>document.getElementById(id);
 let state, recording=false;
+let settingsReady=false, notificationState, changing=false;
 function error(message='') {
   $('error').textContent=message;
   $('error').hidden=!message;
@@ -141,10 +142,160 @@ $('login').onchange=async()=>{
 $('reset').onclick=()=>change(state.standard);
 $('done').onclick=()=>api.close();
 $('refresh').onclick=refresh;
+function selectTab(tab) {
+  const alerts=tab==='notifications' && !!notificationState;
+  for (const section of ['general','notifications']) {
+    const active=(section==='notifications')===alerts;
+    $(section).hidden=$(section+'Help').hidden=!active;
+    $(section+'Tab').setAttribute('aria-selected',String(active));
+    $(section+'Tab').tabIndex=active?0:-1;
+  }
+  document.querySelector('main').scrollTop=0;
+  if (alerts) showNotifications(notificationState);
+  else $('history').replaceChildren();
+  if (!alerts && !settingsReady) {
+    settingsReady=true;
+    refresh();
+  }
+}
+$('tabs').onclick=e=>{
+  if (e.target.role==='tab') selectTab(e.target.getAttribute('aria-controls'));
+};
+$('tabs').onkeydown=e=>{
+  if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
+  e.preventDefault();
+  const showGeneral=e.key==='Home' || (e.key!=='End' && e.target===$('notificationsTab'));
+  const tab=showGeneral?'general':'notifications';
+  selectTab(tab);
+  $(tab+'Tab').focus();
+};
+const clock=new Intl.DateTimeFormat([], {hour:'numeric',minute:'2-digit'});
+const day=new Intl.DateTimeFormat([], {month:'short',day:'numeric'});
+const kinds={question:['?','Question'],approval:['!','Approval'],done:['■','Turn ended']};
+function element(tag,cls,text) {
+  const node=document.createElement(tag);
+  node.className=cls;
+  node.textContent=text;
+  return node;
+}
+function historyRow(entry) {
+  const li=document.createElement('li');
+  const [symbol,label]=kinds[entry.kind];
+  const icon=element('span','kind '+entry.kind,symbol);
+  icon.setAttribute('aria-hidden','true');
+  const body=element('div','entry','');
+  const top=element('div','row','');
+  const stamp=new Date(entry.time);
+  const sameDay=new Date().toDateString()===stamp.toDateString();
+  const when=element('time','',(sameDay?'':day.format(stamp)+' · ')+clock.format(stamp));
+  when.dateTime=stamp.toISOString();
+  when.title=stamp.toLocaleString();
+  top.append(element('b','',label),when);
+  const meta=element('div','meta',entry.app);
+  if (entry.silenced) meta.append(element('span','quiet','Silenced'));
+  body.append(top,meta);
+  if (entry.text) body.append(element('p','',entry.text));
+  const project=element('div','row project','');
+  project.append(element('span','name',''),element('button','mute',''));
+  body.append(project);
+  li.append(icon,body);
+  return li;
+}
+function setProject(row,projectId,label,muted) {
+  const action=muted?'Unmute':'Mute';
+  row.querySelector('.name').textContent=label;
+  const button=row.querySelector('button');
+  button.textContent=action+(row.classList.contains('project')?' project':'');
+  button.setAttribute('aria-label',action+' project '+label);
+  button.dataset.action=action.toLowerCase();
+  button.dataset.projectId=projectId;
+}
+// Keep existing rows and keyboard focus when another session sends an alert.
+function updateRows(list,items,create,update) {
+  const kept=new Map([...list.children].map(node=>[node.dataset.id,node]));
+  let next=list.firstElementChild;
+  for (const item of items) {
+    const id=String(item.id);
+    const row=kept.get(id) || create(item);
+    row.dataset.id=id;
+    kept.delete(id);
+    update(row,item);
+    if (next!==row) list.insertBefore(row,next);
+    next=row.nextElementSibling;
+  }
+  for (const row of kept.values()) row.remove();
+}
+function showNotifications(value) {
+  notificationState=value;
+  if ($('notifications').hidden) return;
+  const {dnd,until,muted,history}=value;
+  $('dnd').checked=dnd;
+  $('paused').hidden=!dnd && !until;
+  pill($('quietStatus'),dnd?'Paused':until?'Snoozed until '+clock.format(until):'On',dnd || until?'warn':'ok');
+  $('total').textContent=history.length || '';
+  $('clearHistory').hidden=$('history').hidden=!history.length;
+  $('empty').hidden=!!history.length;
+  $('historyHint').textContent='Last 50 alerts, kept until you quit Bindy.'+
+    (value.private?' Private mode hides projects and previews.':'');
+  const mutedIds=new Set(muted.map(project=>project.id));
+  const names=new Map();
+  function register(name,id) {
+    if (id) names.set(name,names.has(name) && names.get(name)!==id ? null : id);
+  }
+  for (const {name,id} of muted) register(name,id);
+  for (const {project,projectId} of history) register(project,projectId);
+  const distinct=(name,id)=>names.get(name)===null ? name+' · '+id.slice(0,6) : name;
+  $('muted').hidden=!muted.length;
+  $('mutedTotal').textContent=muted.length;
+  updateRows($('mutedList'),muted,()=>{
+    const row=element('div','row','');
+    row.append(element('b','name',''),element('button','mute',''));
+    return row;
+  },(row,{name,id})=>setProject(row,id,distinct(name,id),true));
+  updateRows($('history'),history,historyRow,(row,{project,projectId})=>{
+    const line=row.querySelector('.project');
+    line.hidden=!projectId || !project || value.private;
+    if (!line.hidden) setProject(line,projectId,distinct(project,projectId),mutedIds.has(projectId));
+  });
+}
+async function updateNotifications(request) {
+  if (changing) {
+    $('dnd').checked=notificationState.dnd;
+    return;
+  }
+  changing=true;
+  error();
+  $('notifications').setAttribute('aria-busy','true');
+  try {
+    // The main process sends changes here and to the tray together.
+    await api.notifications(request);
+  } catch(e) {
+    showNotifications(notificationState);
+    error(e.message);
+  } finally {
+    changing=false;
+    $('notifications').removeAttribute('aria-busy');
+  }
+}
+$('dnd').onchange=()=>updateNotifications({type:'dnd',enabled:$('dnd').checked});
+$('notifications').onclick=e=>{
+  const {action,projectId,minutes}=e.target.dataset;
+  if (action) updateNotifications({type:action,projectId});
+  else if (minutes) updateNotifications({type:'snooze',minutes:Number(minutes)});
+  else if (e.target===$('resume')) updateNotifications({type:'resume'});
+  else if (e.target===$('clearHistory')) updateNotifications({type:'clear'});
+};
 window.addEventListener('keydown',e=>{ if(e.key==='Escape')api.close(); });
 api.appearanceUpdated?.(appearance=>{
   if (state) { state.appearance=appearance; showAppearance(appearance); }
 });
 api.connection(showConnection);
 api.observed(observed);
-api.state().then(next=>{ render(next); return refresh(); }).catch(e=>error(e.message));
+api.state().then(({tab,notifications,...next})=>{
+  render(next);
+  notificationState=notifications;
+  $('tabs').hidden=!notificationState;
+  api.notificationsChanged?.(showNotifications);
+  api.tabChanged?.(selectTab);
+  selectTab(tab);
+}).catch(e=>error(e.message));

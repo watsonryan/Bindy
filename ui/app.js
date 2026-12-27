@@ -41,6 +41,28 @@ function fold(value) {
   if (value) { clearTimeout(autoFold); $('prompt').blur(); }
   layout();
 }
+let mutedProjects = new Set();
+function updateMuteButton() {
+  const button = $('projectMute');
+  button.hidden = !shown?.projectId || !ui?.muteProject;
+  if (button.hidden) return;
+  const muted = mutedProjects.has(shown.projectId);
+  button.textContent = muted ? 'Unmute project' : 'Mute project';
+  button.title = button.textContent+' · '+shown.project;
+  button.setAttribute('aria-pressed',String(muted));
+}
+$('projectMute').onclick = async () => {
+  const n = shown;
+  if (!n?.projectId || !ui?.muteProject) return;
+  try {
+    const result=await ui.muteProject(n.projectId,!mutedProjects.has(n.projectId));
+    if (result.error) throw Error(result.error);
+    mutedProjects=new Set(result.muted);
+    updateMuteButton();
+  } catch (e) {
+    if (shown===n) $('terminalHelp').textContent=e.message;
+  }
+};
 function noticeType(n) {
   if (n.uncertain) return 'Check delivery';
   if (n.receipt) return preview ? 'Demo result' : 'Request update';
@@ -70,7 +92,7 @@ function badge() {
       if (notices.includes(issue)) showNotice(issue);
     };
   } else $('deliveryWarning').onclick = null;
-  $('peek').hidden = !notices.length || $('chat').hidden || notices[0] === issue;
+  $('peek').hidden = !notices.length || $('chat').hidden || notices[0] === issue || !!notices[0].silenced;
   if (notices.length) {
     const n = notices[0];
     $('peek').textContent = n.app + ' · ' + noticeType(n) + ' · ' + destination(n) + ' ↗';
@@ -136,10 +158,10 @@ function showChat(focus = true) {
 }
 function toggle() {
   if (!compact) fold(true);
-  else if (notices.length) { resumeChat = false; showNotice(); }
+  else if (notices.length) { resumeChat = false; showNotice(notices[0]); }
   else showChat();
 }
-function showNotice(n = notices[0]) {
+function showNotice(n = notices.find(item=>!item.silenced)) {
   clearTimeout(autoFold);
   if (!n) {
     const back = resumeChat;
@@ -149,6 +171,7 @@ function showNotice(n = notices[0]) {
   }
   leaveCard();
   shown = n;
+  updateMuteButton();
   $('alertList').hidden = true;
   $('alertRows').replaceChildren();
   $('terminalHelp').textContent = '';
@@ -220,12 +243,20 @@ function onNotice(n) {
       return showNotice();
     }
     if (closing) leaveCard();
-    if (compact && receipt?.uncertain) return showNotice(receipt);
+    if (compact && receipt?.uncertain && !receipt.silenced && !mutedProjects.has(receipt.projectId))
+      return showNotice(receipt);
     if (!compact && !$('alertList').hidden && !notices.length) return showNotice();
     badge();
     return;
   }
   if (!alerts.add(n)) return;
+  if (n.silenced) {
+    if (shown && !notices.includes(shown)) {
+      leaveCard();
+      if (!compact) fold(true);
+    }
+    return badge();
+  }
   const readingChat = !compact && !$('chat').hidden;
   const keepChat = readingChat && (busy || $('prompt').value.length > 0 || document.hasFocus());
   const pinned = shown && notices.includes(shown) && (shown.ticket || shown.uncertain ||
@@ -237,7 +268,7 @@ function onNotice(n) {
   showNotice(n);
 }
 $('inbox').onclick = showList;
-$('peek').onclick = () => { resumeChat = true; showNotice(); };
+$('peek').onclick = () => { resumeChat = true; showNotice(notices[0]); };
 $('next').onclick = () => {
   if (notices.length > 1) showNotice(notices[(notices.indexOf(shown) + 1) % notices.length]);
 };
@@ -753,6 +784,32 @@ function setupExamples() {
   showExample('A');
 }
 
+function saveIdleChat(token) {
+  if (!compact || notices.length || busy || failure || $('mode').value!=='read' || !$('error').hidden) return;
+  const prompt=$('prompt');
+  const lines=Array.from($('history').children, row=>row.textContent);
+  // Leave very large conversations in place instead of copying them over IPC.
+  if (lines.length>512 || lines.reduce((n,text)=>n+text.length,0)>2*1024*1024) return;
+  const chat={agent:$('agent').value, text:prompt.value, lines,
+    selection:[prompt.selectionStart,prompt.selectionEnd,prompt.selectionDirection],
+    session:$('session').textContent, scroll:$('history').scrollTop};
+  ui.idleReady(token,chat).catch(()=>{}); // The window can close before IPC returns.
+}
+function restoreChat(chat) {
+  fill(chat.text,false);
+  $('prompt').setSelectionRange(...chat.selection);
+  if (!chat.lines.length) return;
+  const history=$('history');
+  chat.lines.forEach((text,i)=>history.append(el('div',i%2 ? null : 'question',text)));
+  $('conversation').hidden=$('copy').hidden=false;
+  $('welcome').hidden=true;
+  $('session').textContent=chat.session;
+  latest=chat.lines.at(-1);
+  $('prompt').placeholder=chat.session==='Same thread'?'Ask a follow-up…':'Ask another question…';
+  setMood('done','Done');
+  history.scrollTop=chat.scroll;
+}
+
 async function start() {
   if (preview) {
     document.body.classList.add('demo');
@@ -770,6 +827,8 @@ async function start() {
     const data = await ui.info();
     window.configureAppearance(data.appearance);
     ui.appearanceChanged?.(window.configureAppearance);
+    if (data.custom) $('agent').add(new Option(data.custom, 'custom'));
+    if (data.sleepingChat) $('agent').value=data.sleepingChat.agent;
     window.configureModels?.(data.modelPreferences);
     function updateConnection(status) {
       if (!status) return;
@@ -794,9 +853,13 @@ async function start() {
     });
     if (!data.legacy && ui.settings) {
       $('settings').hidden = false;
+      $('noticeTools').hidden=$('listHistory').hidden=false;
+      $('noticeHistory').onclick=$('listHistory').onclick=()=>ui.settings('notifications');
+      mutedProjects=new Set(data.muted);
+      ui.mutedProjects?.(ids=>{mutedProjects=new Set(ids);updateMuteButton();});
       $('settings').onclick = () => ui.settings();
     }
-    if (data.custom) $('agent').add(new Option(data.custom, 'custom'));
+    ui.idleCheck?.(saveIdleChat);
     ui.progress(progress);
     ui.notice(onNotice);
     ui.openAsk(async () => {
@@ -809,6 +872,7 @@ async function start() {
     ui.openAlerts?.(showList);
     setRepo(data.repo);
     home(data.failure);
+    if (data.sleepingChat) restoreChat(data.sleepingChat);
     if (data.startupError) {
       $('warning').textContent = data.startupError;
       $('warning').hidden = false;

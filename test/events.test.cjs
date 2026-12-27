@@ -339,3 +339,32 @@ test('single previews keep their unnumbered text and only Codex async questions 
   assert(!event.asyncQuestion);
   assert(!validate({...event,asyncQuestion:true,provider:'api'}).asyncQuestion);
 });
+
+test('opaque project IDs use normalized absolute working directories across providers and sessions', () => {
+  const e = normalize('codex', approval, {});
+  assert.match(e.projectId, /^[a-f0-9]{16}$/);
+  const same = normalize('claude', {...approval, session_id:'second',cwd:'/private//work/member/../orbit/'}, {});
+  const other = normalize('codex', {...approval,cwd:'/different/orbit'}, {});
+  assert.equal(same.projectId, e.projectId);
+  assert.equal(same.project, other.project);
+  assert.notEqual(other.projectId, e.projectId);
+  assert.equal(validate(JSON.parse(packet(e))).projectId, e.projectId);
+  assert.equal(normalize('codex', approval, {BINDY_PRIVATE:'1'}).projectId, undefined);
+  assert.equal(normalize('codex', {...approval,cwd:'relative'}, {}).projectId, undefined);
+  for (const projectId of [null, 42, e.projectId+'X', [e.projectId], 'private'])
+    assert.equal(validate({...e,projectId}).projectId, undefined);
+  assert.doesNotMatch(packet(same).toString(), /private|work|member/);
+});
+
+test('named API projects are stable across sessions and cannot mute a matching CLI folder by name', () => {
+  const api = fields => normalize('api',{kind:'done',source:'Agent',...fields},{});
+  const codex = normalize('codex',approval,{});
+  const named = api({project:'orbit'});
+  assert.match(named.projectId,/^[a-f0-9]{16}$/);
+  assert.equal(named.projectId,api({project:'orbit',session_id:'next'}).projectId);
+  assert.notEqual(named.projectId,codex.projectId);
+  assert.equal(api({cwd:approval.cwd}).projectId,codex.projectId);
+  assert.equal(api({project:approval.cwd}).projectId,codex.projectId);
+  assert.equal(api({project:approval.cwd}).project,'orbit');
+  assert.equal(api({}).projectId,undefined);
+});

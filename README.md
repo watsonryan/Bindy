@@ -8,17 +8,21 @@ Bindy is a desktop paperclip for **Codex and Claude Code**. When one of your ter
 
 ## Demo
 
-The demo uses scripted conversations. To try it offline, open [ui/index.html](ui/index.html) from a local copy of this repository.
+[Download the interactive demo](https://github.com/watsonryan/Bindy/releases/download/v0.4.0-beta.2/Bindy-Interactive.html) or open [ui/index.html](ui/index.html) in a local checkout. Switch between the two simulated terminals while drafting a reply. The demo uses scripted conversations and runs no commands.
+
+## Everyday use
 
 - **Two terminals, one folder.** Click the bell to choose a session by name and short ID. Each pending question keeps its own draft.
 - **Review before approving.** Inspect commands, working directories, permissions and available patches. Cards marked **Terminal only** need an answer in the CLI.
 - **Quick ask.** Press **⌘⇧Space** on macOS or **Ctrl+Shift+Space** on Linux for a separate conversation with your installed CLI.
+- **Pause alerts.** Snooze pop-ups for 15 minutes to 4 hours or turn on Do Not Disturb. [Notification history](docs/guide.md#notifications) shows missed alerts and lets you mute a noisy project.
+- **Hide when idle.** Keep Bindy in the menu bar and release the hidden window between alerts. Press the shortcut to bring back a Quick ask draft.
 
 ## macOS beta
 
 The Homebrew package targets **Apple silicon on macOS 13 or later**. This beta has an ad-hoc signature only and lacks Apple notarization. If macOS blocks the package, leave its protections enabled and use the [source instructions](docs/guide.md#from-source) or wait for a notarized release.
 
-Once the beta is available in the custom Homebrew tap, install it with
+Install from the [Homebrew tap](https://github.com/watsonryan/homebrew-bindy)
 
 ```sh
 brew install --cask watsonryan/bindy/bindy

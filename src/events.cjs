@@ -22,6 +22,17 @@ function clean(value, max) {
     .replace(/\s+/g, ' ').trim().toWellFormed();
   return s.length > max ? s.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '') + '…' : s;
 }
+// A folder name is useful for display, but not unique. Hash a lexical path
+// without touching the filesystem or sending its parent directories.
+function projectInfo(cwd, name) {
+  const absolute = value => typeof value === 'string' && path.isAbsolute(value);
+  const label = typeof name === 'string' ? name.trim() : '';
+  const dir = absolute(cwd) ? path.resolve(cwd) : absolute(label) ? path.resolve(label) : '';
+  const project = clean(path.basename(dir || label || (typeof cwd === 'string' ? cwd : '')),42);
+  if (dir) return {project, projectId:digest(['cwd',dir],16)};
+  if (project && label) return {project, projectId:digest(['name',label],16)};
+  return {project};
+}
 // Fit the same number of characters from each question, checking actual
 // JSON/UTF-8 bytes. A long first title must not crowd out the second one.
 function preview(event, questions) {
@@ -99,17 +110,17 @@ function normalize(provider, e, env = process.env, time = Date.now()) {
     default: return null;
   }
   if (!kinds.includes(kind)) return null;
-  const project = clean(provider === 'api' ? e.project :
-    path.basename(typeof e.cwd === 'string' ? e.cwd : ''), 42);
+  const info = projectInfo(e.cwd,provider === 'api' ? e.project : undefined);
   const route = provider === 'api' ? { term:'' } : origin(env);
   // Keep separate tabs distinct if a provider omits session_id. The fallback
   // identifier is hashed only and cannot direct an application to a tab.
   const id = typeof e.session_id === 'string' && e.session_id;
   const tab = route.term && (route.target || env.TERM_SESSION_ID || env.GHOSTTY_SURFACE_ID || env.WEZTERM_PANE);
-  const key = digest([provider, app, id || (tab ? [project, tab] : project)], 10);
+  const group = info.projectId || info.project;
+  const key = digest([provider, app, id || (tab ? [group, tab] : group)], 10);
   const hidden = env.BINDY_PRIVATE === '1';
   if (hidden) delete route.target;
-  const event = { provider, app, kind, project:hidden ? '' : project, key, text:hidden ? '' : clean(text, 208),
+  const event = { provider, app, kind, ...(hidden ? {project:''} : info), key, text:hidden ? '' : clean(text, 208),
     guessed, time, ...route };
   // PermissionRequest often omits a call ID. A turn ID can span several
   // unrelated requests and would incorrectly collapse them into one.
@@ -132,6 +143,7 @@ function validate(x) {
     guessed:x.guessed === true, text:clean(x.text,208),
     term:typeof x.term === 'string' && Object.hasOwn(terminals,x.term) ? x.term : '' };
   if (['codex', 'claude', 'api'].includes(x.provider)) event.provider = x.provider;
+  if (typeof x.projectId === 'string' && /^[a-f0-9]{16}$/.test(x.projectId)) event.projectId = x.projectId;
   if (typeof x.call === 'string' && /^[a-f0-9]{12}$/.test(x.call)) event.call = x.call;
   if (Number.isSafeInteger(x.time) && x.time > 0 && x.time <= 8640000000000000) event.time = x.time;
   if (canTarget(x)) event.target = x.target;
@@ -143,4 +155,4 @@ function validate(x) {
   }
   return event;
 }
-module.exports = { normalize, validate, terminals, callDigest, frameLimit };
+module.exports = { normalize, validate, terminals, callDigest, frameLimit, projectInfo, clean };

@@ -16,7 +16,7 @@ if (!process.versions.electron) {
       { stdio:'inherit', timeout:30000 });
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
-  } finally { fs.rmSync(dir, { recursive:true, force:true }); }
+  } finally { fs.rmSync(dir, { recursive:true, force:true,maxRetries:4 }); }
 } else {
   const { app, BrowserWindow } = require('electron');
   app.whenReady().then(async () => {

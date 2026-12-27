@@ -26,7 +26,7 @@ if (!process.versions.electron) {
       {cwd:home,env,stdio:['ignore','inherit','inherit'],timeout:35000});
     assert.ifError(desktop.error);
     assert.equal(desktop.status,0,'Claude desktop integration failed');
-  } finally { fs.rmSync(home,{recursive:true,force:true}); }
+  } finally { fs.rmSync(home,{recursive:true,force:true,maxRetries:4}); }
 } else {
   const { app, globalShortcut } = require('electron');
   const { BINDY_HOME:home, BINDY_TEST_NODE:node, CLAUDE_CONFIG_DIR:profile } = process.env;
@@ -35,7 +35,8 @@ if (!process.versions.electron) {
   globalShortcut.register = () => true;
   globalShortcut.unregister = () => {};
   // Keep all system controls and tray icons out of this hidden window test.
-  require('../src/controls.cjs').controls = () => ({
+  let notifications;
+  require('../src/controls.cjs').controls = opts => (notifications=opts.notifications, {
     hasTray:false, setCount(){}, observed(){}, connection(){}, dispose(){}
   });
   const {hooks} = JSON.parse(fs.readFileSync(path.join(profile,'settings.json'),'utf8'));
@@ -116,6 +117,10 @@ if (!process.versions.electron) {
             {hookSpecificOutput:{hookEventName:'PermissionRequest',decision:{behavior}}} : null);
           await receipt(behavior ? 'Reply sent to hook.' : 'Request closed.');
         }
+        notifications.change({type:'dnd',enabled:true});
+        const silent = hook({...base,hook_event_name:'PermissionRequest',tool_name:'Bash',tool_input:{command}});
+        assert.equal(await silent.read(),null,'Quiet review must release the terminal without a decision');
+        assert.equal(notifications.snapshot().history[0].silenced,true);
         assert(!activations && !win.isFocused() && !win.isVisible(),'fixture must stay hidden');
         console.log('Claude desktop integration passed.');
         app.quit();

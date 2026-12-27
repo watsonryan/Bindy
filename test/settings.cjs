@@ -9,14 +9,22 @@ if (!process.versions.electron) {
   const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'bindy-settings-')));
   const env={PATH:process.env.PATH,HOME:dir,CODEX_HOME:path.join(dir,'codex'),CLAUDE_CONFIG_DIR:path.join(dir,'claude'),
     BINDY_HOME:dir,TMPDIR:dir,LANG:'C.UTF-8'};
+  if (process.env.BINDY_TEST_CAPTURE) env.BINDY_TEST_CAPTURE=process.env.BINDY_TEST_CAPTURE;
   const headless=process.platform==='linux'?['--ozone-platform=headless','--disable-gpu','--screen-info={1280x900}']:[];
   try {
     const r=spawnSync(require('electron'),[...headless,'--user-data-dir='+dir+'/prefs',__filename],{env,stdio:'inherit',timeout:35000});
     if(r.error) throw r.error;
     process.exitCode=r.status??1;
-  } finally {fs.rmSync(dir,{recursive:true,force:true});}
+  } finally {fs.rmSync(dir,{recursive:true,force:true,maxRetries:4});}
 } else {
-  const {app,globalShortcut,dialog}=require('electron');
+  const {app,globalShortcut,dialog,Menu}=require('electron');
+  const build=Menu.buildFromTemplate;
+  let tray=[];
+  Menu.buildFromTemplate=template=>{
+    if (template.some(item=>item.label==='Notification history…')) tray=template;
+    return build.call(Menu,template);
+  };
+  const item=label=>tray.find(entry=>entry.label===label);
   let confirms=0;
   dialog.showMessageBox=async (_win,opts)=>{
     assert.equal(opts.defaultId,0);
@@ -91,10 +99,62 @@ if (!process.versions.electron) {
         assert.equal(inspectHooks('claude').interactive,false);
         await action('removeClaude');
         assert.equal(inspectHooks('claude').configured,'absent');
+        await checkNotifications(win,js);
         console.log('Settings IPC passed. All themes, accent colors, animation, hide when idle, refresh and persistence.');
         app.quit();
       } catch(e){ console.error(e.message); app.exit(1); }
     });
   });
+  async function checkNotifications(win,js) {
+    const {send}=require('../src/pipe.cjs');
+    const {normalize}=require('../src/events.cjs');
+    const alert=(session_id,cwd,last_assistant_message)=>assert(send(normalize('codex',
+      {hook_event_name:'Stop',session_id,cwd,last_assistant_message})));
+    const expect=expression=>until(()=>js("!changing && ("+expression+")"),expression);
+    const click=async(selector,after)=>{
+      const el='document.querySelector('+JSON.stringify(selector)+')';
+      assert(await js(el+'.offsetHeight>0'),selector);
+      await js(el+'.click()');
+      await expect(after);
+      assert.equal(await js("$('error').textContent"),'');
+    };
+    item('Notification history…').click();
+    await expect("!$('notifications').hidden && !$('empty').hidden");
+    await js("$('notificationsTab').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))");
+    await expect("!$('general').hidden");
+    await click('#notificationsTab',"!$('notifications').hidden");
+    await click('#dnd',"notificationState.dnd");
+    assert(item('Do Not Disturb').checked);
+    alert('a','/fixtures/a/orbit','The replay finished <strong>cleanly</strong>.');
+    await expect("$('history').children.length===1");
+    assert(await js("!$('history').querySelector('strong') && $('history').textContent.includes('<strong>')"));
+    assert(await js("!!$('history').querySelector('.quiet')"));
+    await click('#history .mute',"notificationState.muted.length===1");
+    alert('b','/fixtures/b/orbit','Which replay should I keep?');
+    await expect("$('history').children.length===2");
+    const projects=await js("[...document.querySelectorAll('#history .name')].map(n=>n.textContent)");
+    assert.notEqual(projects[0],projects[1]);
+    assert.deepEqual(await js("[...document.querySelectorAll('#history button')].map(n=>n.textContent)"),['Mute project','Unmute project']);
+    await click('#snooze [data-minutes="30"]',"notificationState.until>Date.now() && !$('dnd').checked");
+    assert(item('Resume notifications'));
+    assert(!item('Do Not Disturb').checked);
+    item('Resume notifications').click();
+    await expect("$('paused').hidden && !notificationState.until");
+    alert('c','/fixtures/a/orbit','All 42 regression checks passed.');
+    await expect("$('history').children.length===3");
+    assert(await js("!!$('history').firstElementChild.querySelector('.quiet')"));
+    item('Snooze').submenu[0].click();
+    await expect("notificationState.until>Date.now() && !$('paused').hidden");
+    if (process.env.BINDY_TEST_CAPTURE) {
+      await pause(120);
+      fs.writeFileSync(process.env.BINDY_TEST_CAPTURE,(await win.webContents.capturePage()).toPNG());
+    }
+    assert(await main('compact'),'No pop-up while DND or project mute is active');
+    await click('#resume',"!notificationState.until && !notificationState.dnd");
+    await click('#clearHistory', "!$('empty').hidden && !$('muted').hidden");
+    await click('#mutedList button', "$('muted').hidden");
+    await click('#generalTab',"!$('general').hidden");
+    console.log('Notification history, per-project muting, DND, snooze and menu synchronization passed.');
+  }
   require('../src/main.cjs');
 }

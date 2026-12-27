@@ -32,10 +32,11 @@ function glasses(mac) {
   return image;
 }
 
-function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, appearance, onAppearance, refreshClaude, onCodexStatus }) {
+function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, appearance, onAppearance, refreshClaude, onCodexStatus, notifications }) {
   const mac = process.platform === 'darwin';
   const file = path.join(__dirname,'../ui/settings.html');
   let panel, tray, count = 0, probe, connection=initialConnection;
+  let tab='general', quiet;
   const seen = { codex:null, claude:null };
   function send(channel,data) {
     if (panel && !panel.isDestroyed()) panel.webContents.send(channel,data);
@@ -47,8 +48,10 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
       override:!!process.env.BINDY_SHORTCUT, standard:DEFAULT, online, connection, seen:{...seen},
       private:process.env.BINDY_PRIVATE === '1' };
   }
-  function openSettings() {
+  function openSettings(section) {
+    tab=section==='notifications' ? section : 'general';
     if (panel && !panel.isDestroyed()) {
+      send('settings-tab',tab);
       panel.show(); panel.focus();
       return;
     }
@@ -66,14 +69,30 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
     panel.once('closed',()=>{ panel = null; });
     panel.loadFile(file);
   }
+  function notifyChange(change) {
+    try { notifications.change(change); }
+    catch(e) { menu(); dialog.showErrorBox('Could not change Bindy notifications',e.message); }
+  }
   function menu() {
     if (!tray) return;
-    tray.setToolTip(count ? 'Bindy · ' + count + ' pending' : 'Bindy');
+    const {dnd,until}=notifications.snapshot();
+    quiet=dnd || until;
+    const pause=dnd?'Do Not Disturb':until?'Snoozed until '+new Date(until).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'';
+    tray.setToolTip(['Bindy',pause,count && count+' pending'].filter(Boolean).join(' · '));
     tray.setContextMenu(Menu.buildFromTemplate([
       { label:{interactive:'Interactive',alerts:'Notifications only',offline:'Alerts offline'}[connection.state], enabled:false },
       ...(connection.needsReview ? [{label:'Review Codex hooks…', click:openSettings}] : []),
       { label:'Quick ask', click:quickAsk },
       { label:count ? 'Review alerts ('+count+')' : 'No pending alerts', enabled:!!count, click:onAlerts },
+      { label:'Notification history…', click:()=>openSettings('notifications') },
+      { type:'separator' },
+      { label:'Do Not Disturb', type:'checkbox', checked:dnd,
+        click:item=>notifyChange({type:'dnd',enabled:item.checked}) },
+      { label:until?pause:'Snooze', submenu:[15,30,60,240].map(minutes=>({
+        label:minutes<60 ? minutes+' minutes' : minutes===60 ? '1 hour' : '4 hours',
+        click:()=>notifyChange({type:'snooze',minutes})
+      })) },
+      ...(pause?[{label:'Resume notifications',click:()=>notifyChange({type:'resume'})}]:[]),
       { type:'separator' },
       { label:'Hide when idle', type:'checkbox', checked:appearance.get().hideIdle, click:item=>{
         try { saveAppearance({...appearance.get(),hideIdle:item.checked}); }
@@ -127,7 +146,8 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
   }
   const handlers = {
     hooks:changeHooks,
-    state:status,
+    state:()=>({...status(),tab,notifications:notifications.snapshot()}),
+    notifications:change=>{ notifications.change(change); },
     appearance:saveAppearance,
     providers:() => {
       if (!probe) probe=getStatus().then(info=>{
@@ -158,6 +178,12 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
   }
   return {
     openSettings, hasTray:!!tray,
+    notificationsChanged() {
+      const snapshot=notifications.snapshot();
+      send('notifications-changed',snapshot);
+      // A history entry alone should not interrupt an open menu.
+      if (quiet!==(snapshot.dnd || snapshot.until)) menu();
+    },
     connection(next) {
       const changed=connection.state!==next.state || connection.needsReview!==next.needsReview;
       connection=next;

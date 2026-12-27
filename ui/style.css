@@ -284,3 +284,8 @@ body.demo { gap:22px; flex-direction:row; align-items:center; padding:28px 18px;
   .demo .notice-buttons { column-gap:5px }
   .demo .notice-buttons #separate { margin-left:0 }
 }
+.project-notifications { display:flex; gap:15px; align-items:center; margin-top:8px }
+.notification-link { color:var(--muted); font-size:12px; padding:4px 0; font-weight:600 }
+.notification-link:is(:hover,:focus-visible),.notification-link[aria-pressed=true] { color:var(--accent) }
+#noticeHistory { margin-left:auto }
+#listHistory { margin-top:10px }

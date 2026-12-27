@@ -16,7 +16,7 @@ Choose one installation and keep it in a stable location. Hooks point to a speci
 
 The beta cask targets Apple silicon Macs running macOS 13 or later. It uses an ad-hoc signature and lacks Apple notarization. If macOS blocks the app, keep [macOS security protections](https://support.apple.com/en-us/102445) enabled. You can run from reviewed source or wait for a notarized release.
 
-Once the custom tap publishes the beta, run
+Install from the custom tap
 
 ```sh
 brew install --cask watsonryan/bindy/bindy
@@ -92,10 +92,22 @@ Bindy saves model choices per provider in `~/.bindy/models.json`. A selected mod
 
 Quick ask starts in `~/.bindy/quick`. Codex requests a read-only shell sandbox by default. Attach a trusted project and confirm **Edit once** to request workspace write access for a single turn. Claude Code uses restricted mode with Read, Glob and Grep. CLI extensions can have their own access. Stopping a turn cannot undo changes. A custom executable set with `BINDY_CLI=/absolute/path` reads a prompt on stdin and returns text on stdout. It runs with your account permissions after confirmation.
 
+## Notifications
+
+Open **Notification history** from the glasses menu or choose **Settings → Notifications**. Bindy remembers the last 50 questions, approval requests and completions in memory, including silenced alerts. Approval details stay out of history. Quitting Bindy clears history. **Clear history** leaves outstanding requests and project mutes alone.
+
+- **Mute project** on an alert or history entry silences pop-ups from that exact working folder. Folders that share a name get a short identifying suffix. Symlink aliases and different subfolders are distinct. A local agent that supplies only a project label is grouped by that label.
+- **Do Not Disturb** pauses all new pop-ups until you resume. **Snooze** replaces it with a timer for 15 minutes, 30 minutes, 1 hour or 4 hours. Restarting Bindy keeps the remaining time. **Resume notifications** ends the pause without replaying old alerts. Project mutes remain in force.
+- **Review alerts** opens pending requests. History is read-only. Silencing never accepts or denies an action. For a silenced synchronous Claude hook, Bindy immediately returns control to the terminal.
+
+Bindy saves the timer, Do Not Disturb and muted folder names with hashed identifiers in `~/.bindy/notifications.json`. It saves no alert previews there. Private mode hides project controls and strips history text and folder names.
+
+<img src="assets/notifications.png" width="420" alt="Bindy Notifications with snooze, project mutes and a history of silenced alerts">
+
 ## Settings and privacy
 
 - **Appearance.** Choose Auto, Light or Dark and a color for the controls and glasses. Auto follows the system. Turn off **Animate paperclip** for a still companion. Bindy also respects reduced motion.
-- **Hide when idle** is off by default. Turn it on in the glasses menu or Settings to hide the folded clip. Bring Bindy back with Quick ask, the menu or a new alert. This keeps the app running.
+- **Hide when idle** is off by default. Turn it on in the glasses menu or Settings to hide the folded clip. Bring Bindy back with Quick ask, the menu or a new alert. The listener stays active. After 15 seconds with an empty inbox, Bindy can release the hidden window and restore a Quick ask draft and chat text from memory. Active work, unresolved alerts, errors, edit mode and very large conversations keep the window loaded. A cold alert can take a fraction of a second longer to appear.
 - **Shortcut and login.** Record a new shortcut or enable **Open at login**. A failed registration keeps the previous working shortcut. Login uses a user LaunchAgent on macOS or an XDG autostart entry on Linux. Disable it before moving or deleting Bindy.
 - **Data.** The local notification pipe carries bounded previews and routing IDs. The prompt-submit hook omits the prompt. Interactive review can expose commands, paths, patches and questions on your desktop. A possible final Codex question triggers a read of the latest turn. Bindy holds the inbox and drafts in memory. There is no offline queue. Your CLI’s network, history and billing policies still apply.
 

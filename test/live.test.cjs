@@ -455,3 +455,16 @@ test('a final async message cannot become a prose follow-up ticket', async t=>{
   assert.equal(event.text,'Continue?');
   assert.deepEqual(f.turns,[]);
 });
+
+test('verified live requests carry the project ID of their corresponding terminal hooks',async t=>{
+  const {attach,request,events}=fixture(t);
+  const a=await attach(A);
+  await request(a,question(A,1));
+  await request(a,approval(A,2));
+  const source=normalize('codex',{hook_event_name:'UserPromptSubmit',cwd,session_id:A,turn_id:'t1'},{});
+  assert.match(source.projectId,/^[a-f0-9]{16}$/);
+  for (const e of events) {
+    assert.equal(e.projectId,source.projectId);
+    assert.equal(e.project,'mission');
+  }
+});

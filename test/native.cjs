@@ -25,7 +25,7 @@ if (!process.versions.electron) {
       { stdio:'inherit', timeout:75000, env });
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
-  } finally { fs.rmSync(dir, { recursive:true, force:true }); }
+  } finally { fs.rmSync(dir, { recursive:true, force:true,maxRetries:4 }); }
 } else {
   const { app, screen, globalShortcut, BrowserWindow } = require('electron');
   app.once('browser-window-created', (_, win) => {
@@ -42,6 +42,11 @@ if (!process.versions.electron) {
       try {
         const registered = globalShortcut.isRegistered(shortcut);
         console.log({electron:process.versions.electron, displays:screen.getAllDisplays().length, shortcut, registered});
+        if (hidden) {
+          await until("!compact && shown?.kind==='question'",()=>win.isVisible());
+          assert(!win.isFocused(),'Cold passive alert must leave the foreground alone');
+          await js("$('dismiss').click()");
+        }
         await until(registered ? "$('bubble').hidden" : "!$('warning').hidden");
         await sleep(700);
         if (hidden) {
@@ -144,4 +149,11 @@ if (!process.versions.electron) {
     });
   });
   require('../src/main.cjs');
+  if (hidden) app.whenReady().then(async()=>{
+    await sleep(300);
+    assert.equal(BrowserWindow.getAllWindows().length,0,'cold launch should have no browser window');
+    const hook=spawnSync(process.env.BINDY_TEST_NODE,[path.resolve(__dirname,'../bin/demo-alert.cjs'),'question'],
+      {encoding:'utf8',timeout:3500,env:{BINDY_HOME:process.env.BINDY_HOME}});
+    assert.equal(hook.status,0,hook.stderr);
+  }).catch(e=>{console.error(e);app.exit(1);});
 }

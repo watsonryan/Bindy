@@ -54,6 +54,7 @@
         <section id="alertList" hidden aria-label="Terminal alerts">
           <div class="notice-meta"><h1>Inbox</h1><button id="listChat">Quick ask ↗</button></div>
           <div id="alertRows"></div>
+          <button class="notification-link" id="listHistory" hidden>Notification history ↗</button>
         </section>
         <section id="notice" hidden role="status" aria-live="polite">
           <div class="notice-meta">
@@ -65,6 +66,10 @@
           <div id="route"></div>
           <div id="decisionArea" hidden></div>
           <div id="terminalHelp" role="status"></div>
+          <div class="project-notifications" id="noticeTools" hidden>
+            <button class="notification-link" id="projectMute" hidden>Mute project</button>
+            <button class="notification-link" id="noticeHistory">History ↗</button>
+          </div>
           <details id="origin" hidden><summary>Original chat</summary><div id="originInfo"></div><button id="copyOrigin">Copy resume command</button></details>
           <div class="notice-buttons">
             <button id="dismiss">Dismiss</button>
