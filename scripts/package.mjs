@@ -45,7 +45,10 @@ try {
       manifest.bin={bindyctl:'./bin/bindyctl'};
       fs.writeFileSync(file,JSON.stringify(manifest,null,2)+'\n');
     }],
-    extendInfo:{LSUIElement:true},
+    extendInfo:{
+      LSUIElement:true,
+      NSAppleEventsUsageDescription:'Show iTerm tab uses window and pane IDs to find your Codex terminal across Spaces.'
+    },
     // osx-sign reads runtime options per file. Ad-hoc binaries lack a Team ID,
     // so library validation would prevent them loading their own framework.
     osxSign:identity ? {identity,continueOnError:false} : {

@@ -8,7 +8,7 @@ const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const { setTimeout: sleep } = require('node:timers/promises');
 
-// Optional local run: node test/resident.cjs --iterm reveals this iTerm tab once.
+// Optional local run: node test/resident.cjs --iterm [project] reveals the matching iTerm pane once.
 const native = process.argv.includes('--iterm');
 const terminal = require('../src/terminal.cjs');
 if (native) assert(process.platform === 'darwin' && terminal.canTarget(terminal.origin(process.env)),
@@ -36,9 +36,10 @@ if (!process.versions.electron) {
     for (const key of Object.keys(env)) if (key.startsWith('BINDY_')) delete env[key];
     fs.writeFileSync(path.join(dir,'appearance.json'),JSON.stringify({theme:'auto',accent:'blue',animate:true,hideIdle:true}));
     Object.assign(env, { HOME:dir, CODEX_HOME:dir+'/codex-home', CLAUDE_CONFIG_DIR:dir+'/claude-home', PATH:dir, BINDY_HOME:dir, BINDY_TEST_NODE:process.execPath });
+    if (native) env.BINDY_TEST_PROJECT = path.resolve(process.argv[process.argv.indexOf('--iterm')+1] || '.');
     const headless = process.platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY;
     const args = headless ? ['--ozone-platform=headless','--disable-gpu','--screen-info={1280x800}'] : [];
-    const proc = spawnSync(require('electron'), [...args, '--user-data-dir=' + path.join(dir, 'data'), __filename, ...process.argv.slice(2)], {
+    const proc = spawnSync(require('electron'), [...args, '--user-data-dir=' + path.join(dir, 'data'), __filename, ...(native ? ['--iterm'] : [])], {
       env, stdio: ['ignore','inherit','inherit'], timeout: 35000
     });
     if (proc.error) throw proc.error;
@@ -59,14 +60,16 @@ if (!process.versions.electron) {
   const requests = [];
   terminal.showTerminal = async route => {
     requests.push(route);
-    if (requests.length === 1) return false;
-    return native ? show(route) : true;
+    if (requests.length === 1) return 'ambiguous';
+    if (!native) return true;
+    assert.equal(route.projectId, require('../src/events.cjs').projectInfo(process.env.BINDY_TEST_PROJECT).projectId);
+    return show(route);
   };
 
   function notify(provider, event) {
     const result = spawnSync(process.env.BINDY_TEST_NODE, [path.resolve(__dirname, '../bin/notify.cjs'), provider], {
       env: { BINDY_HOME:dir, TERM_PROGRAM:'iTerm.app', ITERM_SESSION_ID:target }, encoding:'utf8', timeout:4000,
-      input: JSON.stringify({cwd:'/tmp/orbit', session_id:'sample-session', ...event})
+      input: JSON.stringify({cwd:native ? process.env.BINDY_TEST_PROJECT : '/tmp/orbit', session_id:'sample-session', ...event})
     });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
@@ -106,13 +109,16 @@ if (!process.versions.electron) {
         if (native) await expectNotice('done','Testing Show iTerm tab');
         else await expectNotice('approval','Run the orbit tests');
         for (let n=0; !visible && n<50; n++) await sleep(30);
-        assert(visible && passive===1 && !active,'approval should appear without focus');
+        assert(visible && passive===1 && !active,'alert should appear without focus');
         assert(await exec("!$('settings').hidden && $('route').textContent.includes('Terminal only')"));
         if (process.platform === 'darwin') {
           assert(await exec("!$('terminal').hidden && $('terminal').textContent==='Show iTerm tab'"));
           assert(await exec("$('terminal').click(); $('terminal').click(); $('terminal').disabled"));
           await waitFor("!$('terminal').disabled && $('terminalHelp').textContent.includes('iTerm')");
           assert(visible && requests.length === 1);
+          assert(await exec("$('terminalHelp').textContent.includes('Several iTerm panes')"));
+          assert.equal(requests[0].provider, 'codex');
+          assert.match(requests[0].projectId, /^[a-f0-9]{16}$/);
           assert(requests[0].term === 'iTerm.app' && requests[0].target === target);
           if (native) {
             showFixture();
@@ -121,6 +127,8 @@ if (!process.versions.electron) {
             assert(win.isFocused(), 'fixture must have focus before the reveal');
           }
           await exec("$('terminal').click()");
+          await waitFor("compact || !$('terminal').disabled");
+          assert(await exec("compact"),await exec("$('terminalHelp').textContent"));
           await waitFor(collapsed);
           if (native) hideFixture();
           assert.equal(requests.length, 2);

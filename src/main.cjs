@@ -10,7 +10,7 @@ const { Inbox } = require('../ui/inbox.js');
 const { shortcuts } = require('./shortcut.cjs');
 const { controls } = require('./controls.cjs');
 const { listen, stateDir, privateDir } = require('./pipe.cjs');
-const { terminals, canTarget, showTerminal } = require('./terminal.cjs');
+const { terminals, canTarget, canLocate, showTerminal } = require('./terminal.cjs');
 const { providerStatus } = require('./status.cjs');
 const { inspectHooks } = require('../bin/setup.cjs');
 const { createClaude } = require('./claude.cjs');
@@ -133,7 +133,13 @@ function showNotice(event) {
   if (terminal) {
     notice.terminal = terminal[0] + (canTarget(event) ? ' tab' : '');
     notice.route = randomUUID();
-    routes.set(notice.route, { term:event.term, target });
+    const saved = {term:event.term,target};
+    if (canLocate(event)) {
+      notice.findTab = true;
+      saved.provider = event.provider;
+      saved.projectId = event.projectId;
+    }
+    routes.set(notice.route, saved);
     if (routes.size > 64) routes.delete(routes.keys().next().value);
   }
   win.webContents.send('notice', notice);
@@ -261,10 +267,12 @@ message('mute-project', (projectId,enable) => {
 });
 message('count', n => control?.setCount(n));
 message('detach', () => { busy(); repo = null; reset(); });
-message('terminal', (term, route) => {
+message('terminal', (term, route, linkOnly) => {
   if (!mac || typeof term!=='string' || !Object.hasOwn(terminals,term)) return false;
   const saved = routes.get(route);
-  return showTerminal(saved?.term === term ? saved : {term});
+  if (!saved || saved.term !== term) return 'expired';
+  if (linkOnly === true && canLocate(saved)) return showTerminal({term,target:saved.target});
+  return showTerminal(saved);
 });
 message('folder', async () => {
   busy();

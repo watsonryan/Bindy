@@ -17,6 +17,11 @@ function canTarget(event) {
   return event?.term === 'iTerm.app' && typeof event.target === 'string' && session.test(event.target);
 }
 
+function canLocate(event) {
+  return canTarget(event) && event.provider === 'codex' &&
+    typeof event.projectId === 'string' && /^[a-f0-9]{16}$/.test(event.projectId);
+}
+
 function origin(env) {
   const term = env.TERM_PROGRAM;
   if (typeof term !== 'string' || !Object.hasOwn(terminals, term)) return { term:'' };
@@ -51,16 +56,19 @@ function run() {
 }`;
 
 // Only the resident process invokes this on the user's explicit Show action.
-// Foreground status confirms the app, not whether a particular tab still exists.
+// Codex can inherit stale IDs from the shared server. Use iTerm's scripting
+// interface for these clicks. Keep the URL available without Automation access.
 async function showTerminal(event, { platform = process.platform, exec = execFile } = {}) {
   const term = event?.term;
   if (platform !== 'darwin' || typeof term !== 'string' || !Object.hasOwn(terminals, term)) return false;
+  if (canLocate(event))
+    return require('./iterm.cjs').reveal(event, exec);
   const args = ['-b', terminals[term][1]];
   const open = argv => new Promise(resolve => {
     exec('/usr/bin/open', argv, { timeout:4000 }, error => resolve(!error));
   });
-  const revealed = canTarget(event) && await open([...args, 'iterm2:reveal?sessionid=' + event.target]);
-  if (!revealed && !await open(args)) return false;
+  if (canTarget(event)) args.push('iterm2:reveal?sessionid=' + event.target);
+  if (!await open(args)) return false;
   if (term !== 'iTerm.app') return true;
   return new Promise(resolve => {
     exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e', focusITerm], { timeout:2500 },
@@ -68,4 +76,4 @@ async function showTerminal(event, { platform = process.platform, exec = execFil
   });
 }
 
-module.exports = { terminals, origin, canTarget, showTerminal };
+module.exports = { terminals, origin, canTarget, canLocate, showTerminal };

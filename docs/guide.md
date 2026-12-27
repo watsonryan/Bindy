@@ -109,8 +109,14 @@ Codex replies need a terminal connected to the [shared app server](https://githu
 | **Allow for turn** | Grant the listed permissions for the rest of this Codex turn. Unsupported requests stay in the terminal. |
 | **Use terminal** | Release a waiting Claude Code hook without sending a decision. |
 | **Later** | Leave the request pending. With several cards, return to the inbox. Otherwise fold the bubble. The original request can still expire. |
-| **Original chat** or **Show** | Inspect a Codex thread ID or copy its resume command. On macOS, Bindy can ask iTerm2 to reveal a specific session when its ID is available. Other cases may bring the terminal app forward on a different tab. |
+| **Original chat** or **Show** | Inspect a Codex thread ID or copy its resume command. Choose **Show iTerm tab** to jump across macOS Spaces. **Show iTerm** without “tab” can only bring the application forward. |
 | Escape, paperclip, **×** | Escape folds the bubble. Click the clip to toggle it, drag to move it, or click **×** to quit. |
+
+For a local Codex alert, **Show iTerm tab** may ask for macOS Automation access to iTerm. Only when you click, Bindy compares the saved pane ID with iTerm and checks the terminal devices and working directories of foreground Codex clients. This helps when the [shared Codex server gives hooks an old terminal ID](https://github.com/openai/codex/issues/64518). Bindy reads no terminal text and sends no keystrokes.
+
+If the ID is stale, a single matching pane in the project folder is a best guess. Check the thread before you act. If several panes match and the ID can’t distinguish them, the alert stays open. Use **Original chat** to check the thread ID or copy its resume command. This lookup only changes which window you see. Replies and approvals still use the original request.
+
+If you decline Automation, **Try iTerm link without Automation** uses [iTerm’s reveal link](https://iterm2.com/3.7/documentation-url-scheme.html#reveal). This can only work with a current ID. If the window stays on another desktop, check [Mission Control’s Space switching setting](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac).
 
 **Terminal only** means the card is a notification. Answer in the original CLI, then dismiss the card. A later completion does not resolve an unanswered structured question. When a completion pops up over the folded clip, it normally clears after **9.5 seconds**. Hovering over the card or selecting text keeps it open. Pending questions, approvals and delivery warnings do not use that timer.
 

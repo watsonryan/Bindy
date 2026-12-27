@@ -209,6 +209,7 @@ function showNotice(n = notices.find(item=>!item.silenced)) {
   }
   $('terminal').hidden = !n.terminal;
   $('terminal').disabled = false;
+  $('terminal').title = n.findTab ? 'Find this Codex tab across Spaces. macOS may ask for Automation access to iTerm.' : '';
   $('terminal').textContent = n.terminal ? 'Show ' + n.terminal : '';
   $('separate').firstChild.textContent = resumeChat ? 'Back to chat ' : 'Quick ask ';
   badge();
@@ -285,7 +286,8 @@ $('dismiss').onclick = () => {
   alerts.dismiss(shown);
   showNotice();
 };
-$('terminal').onclick = async () => {
+$('terminal').onclick = () => openTerminal();
+async function openTerminal(linkOnly = false) {
   const n = shown;
   const button = $('terminal');
   if (!n?.terminal || !ui || button.disabled) return;
@@ -294,18 +296,31 @@ $('terminal').onclick = async () => {
   button.textContent = 'Opening…';
   $('terminalHelp').textContent = '';
   let opened = false;
-  try { opened = await ui.terminal(n.term, n.route); }
+  try { opened = await ui.terminal(n.term, n.route, linkOnly); }
   catch { /* Keep the alert available for retry if the IPC call fails. */ }
   if (shown !== n) return;
   button.disabled = false;
   button.textContent = 'Show ' + n.terminal;
-  if (opened) return fold(true);
+  if (opened === true) return fold(true);
   const app = n.terminal.replace(/ tab$/, '');
-  $('terminalHelp').textContent = 'Couldn’t bring ' + app + ' forward. Try again or ' +
-    ($('origin').hidden ? 'open it manually.' : 'copy the resume command under Original chat.');
+  const help = $('terminalHelp');
+  const reasons = {
+    expired:'This alert’s terminal link expired.',
+    ambiguous:'Several iTerm panes are running Codex in this folder. Bindy can’t tell which one sent this alert.',
+    missing:'Couldn’t find a matching iTerm pane. The session may have closed.',
+    offscreen:'iTerm didn’t show the selected pane. Check your other Spaces in Mission Control.',
+    denied:'To find a tab across Spaces, allow iTerm control in System Settings → Privacy & Security → Automation.'
+  };
+  help.textContent = (reasons[opened] || 'Couldn’t bring ' + app + ' forward. Try again.') +
+    ($('origin').hidden ? '' : ' You can copy the resume command under Original chat.');
+  if (n.findTab && !linkOnly && (opened === 'denied' || opened === false)) {
+    const link = el('button','notification-link','Try iTerm link without Automation');
+    link.onclick = () => openTerminal(true);
+    help.append(' ',link);
+  }
   layout();
-  $('terminalHelp').scrollIntoView({ block:'nearest' });
-};
+  help.scrollIntoView({ block:'nearest' });
+}
 function setMode() {
   const p = $('agent').value;
   $('mode').value = 'read';

@@ -20,7 +20,7 @@ function launcher(...results) {
   return { calls, options:{ platform:'darwin', exec } };
 }
 
-test('iTerm2 reveal uses the originating ID, independently of private question text', async () => {
+test('iTerm2 link uses the originating ID, independently of private question text', async () => {
   const hook = { ...raw, cwd:'/path/' + '界'.repeat(42),
     tool_input:{questions:[{title:'😀'.repeat(250)}]} };
   const bytes = packet(normalize('codex', hook, env));
@@ -31,7 +31,7 @@ test('iTerm2 reveal uses the originating ID, independently of private question t
   assert.ok(alert.text.length && alert.text.isWellFormed());
   assert.equal(alert.call, event.call);
   const { calls, options } = launcher(true);
-  assert.ok(await showTerminal(alert, options));
+  assert.ok(await showTerminal({term:alert.term,target:alert.target}, options));
   assert.equal(calls.length, 2);
   assert.equal(calls[1][0], '/usr/bin/osascript');
   assert.ok(!calls[1][1].join(' ').includes(target));
@@ -42,17 +42,14 @@ test('iTerm2 reveal uses the originating ID, independently of private question t
   assert.ok(!config.shell && config.timeout > 0);
 });
 
-test('failed targeted reveal retries app-only and reports delivery failure', async () => {
-  for (const fallback of [false, true]) {
-    const { calls, options } = launcher(false, fallback);
-    assert.equal(await showTerminal(event, options), fallback);
-    assert.equal(calls.length, fallback ? 3 : 2);
-    assert.deepEqual(calls[1][1], ['-b', 'com.googlecode.iterm2']);
-  }
+test('a failed iTerm link does not silently fall back to app activation', async () => {
+  const { calls, options } = launcher(false);
+  assert.equal(await showTerminal({term:event.term,target}, options), false);
+  assert.equal(calls.length, 1);
 });
 
 test('a successful open alone does not confirm that iTerm came forward', async () => {
-  for (const alert of [event, {term:'iTerm.app'}]) {
+  for (const alert of [{term:event.term,target}, {term:'iTerm.app'}]) {
     for (const result of ['background\n', '', null]) {
       const exec = (path, args, options, done) => {
         if (path === '/usr/bin/open') return done(null);
