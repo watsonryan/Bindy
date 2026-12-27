@@ -1,4 +1,16 @@
-# Bindy 0.4.0-beta.2 verification
+# Bindy verification
+
+## 0.4.0-beta.3
+
+On 27 December 2026, all 171 Node tests and the Electron desktop checks passed on Apple silicon. Tests cover hook discovery and reload, duplicate approval previews, stale iTerm session IDs, ambiguous matches, focused panes and off-screen windows.
+
+The live iTerm2 test used multiple windows across macOS Spaces. The session ID inherited by Codex matched no open pane. Bindy found one foreground Codex client in the project directory, selected its pane and confirmed that its window was on screen. A manual click on a Bindy test notification also returned to the expected terminal.
+
+The read-only focus check returned false while the test window had focus and true after the switch to the matched iTerm pane. The isolated Electron test simulates pane focus and checks that all three alert types stay quiet, pending requests remain in the inbox and a different pane in the same folder can still show an alert.
+
+To repeat the optional live jump, run `node test/resident.cjs --iterm /absolute/path/to/project` from the Bindy checkout in iTerm. This brings the matching terminal forward and may request macOS Automation access. The test uses a temporary Bindy profile. A project directory alone cannot distinguish multiple chats in the same folder.
+
+## 0.4.0-beta.2
 
 Tested on 26 December 2026, Apple silicon, macOS 15.7.3, one display, iTerm2 3.7.6 environment, Node 25.8.0, npm 11.11.0, Electron 45.8.2, Codex CLI and app server 0.180.0. Claude Code 2.1.354 was present. Linux checks ran in a read-only Node 24 Bookworm container without network access.
 
@@ -12,13 +24,13 @@ Tested on 26 December 2026, Apple silicon, macOS 15.7.3, one display, iTerm2 3.7
 | Desktop and inbox | The desktop, resident, interactive and offline preview checks passed in Electron with simulated events and responses. Tests cover duplicate IDs, switching cards, retained selections and drafts, uncertain delivery, one-turn edits and handling a request in the terminal first. | Tab activation, real keypresses, full-screen Spaces, multiple monitors, real shortcut conflicts and sign-in launch. |
 | Automated tests | 138 Node tests passed on macOS and 128 on Linux. No cases skipped in the full runs. | Linux desktop behavior and native packaging. |
 
-## Beta coverage
+### Beta 2 coverage
 
 The macOS Settings test exercised all themes, accents, animation, idle visibility, refresh and persistence. It tested cancel, installation, mode changes and removal for both providers with a temporary home directory. Claude review ran against a synthetic hook, private socket and real Electron controls. No model or reviewed command ran in that test. Live Claude Code review remains unverified.
 
 On Apple silicon the packaged archive passed checksum, deep signature, architecture, icon and license checks. The bundled CLI installed and removed temporary hooks. A hidden Electron harness loaded the extracted main process, preload and renderer. The ad-hoc signature has no Apple notarization. The hosted release workflow passed. All 35 runtime source files in the downloaded ZIP matched the local checkout. Homebrew resolved the public cask, passed an install dry run and fetched a byte-identical ZIP using a disposable trust store. Clean-machine installation and Gatekeeper behavior remain unverified.
 
-## Hidden resident benchmark
+### Hidden resident benchmark
 
 Three isolated macOS launches per version, with the same Electron runtime and Hide when idle enabled. Each sample includes a real helper and private pipe. The shortcut and tray are test doubles. The test measures when the DOM contains the alert text. It does not measure compositor paint or model response time.
 
