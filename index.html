@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-XB2gwkV5kW8OEhS7brAvpGMyVepV1m7iavkNFBrWT7g=' 'sha256-sO5CCfBPUACrWb9Q/hA+v06+OSm2hwImfQxeylwIniM=' 'sha256-RupmQ5vOtjeo2YcXfnxvPPmv2sXTLfO8kVMpHNtLX+Y=' 'sha256-H24zEbmnb8+EQhh1ePFm0Q8VeTT0pWKsOrincF4qeCU='; style-src 'sha256-GHYBDhAaEjIsGnsAHFEiTRmZ/imlDQa4TPbOqJrP6VE='; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-XB2gwkV5kW8OEhS7brAvpGMyVepV1m7iavkNFBrWT7g=' 'sha256-c5oLxjyHweNDsM4qLY905sYvnngIG9yUWhhBuQ/Z3Dc=' 'sha256-RupmQ5vOtjeo2YcXfnxvPPmv2sXTLfO8kVMpHNtLX+Y=' 'sha256-vuI863xOdlMXdmhK1ywE0oPvbPh99YfxSQ+ObgBq4yk='; style-src 'sha256-GHYBDhAaEjIsGnsAHFEiTRmZ/imlDQa4TPbOqJrP6VE='; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Try Bindy · A desktop paperclip for Codex and Claude Code</title>
   <meta name="description" content="Try scripted terminal questions, command reviews and Quick ask right in the browser.">
   <link rel="icon" href="icon.png">
@@ -367,7 +367,7 @@ body.demo { gap:22px; flex-direction:row; align-items:center; padding:28px 18px;
       <header>
         <strong><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M8 0h4l-.7 6 4-4 2.7 3-4.8 3.5L20 8v4l-6.7-.6 4.8 3.8-2.8 2.8-4-4.3.7 6.3H8l.7-6.3-4 4.3-2.8-2.8 4.8-3.8L0 12V8l6.7.5L2 5l2.7-3 4 4z"/></svg>Bindy</strong>
         <div class="grip"></div>
-        <span id="connection" hidden role="status"></span>
+        <button id="connection" hidden></button>
         <button id="inbox" hidden title="Review terminal alerts" aria-label="Review alerts">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15h14l-2-4V8a5 5 0 0 0-10 0v3zM9 18h2"/></svg><span id="count"></span>
         </button>
@@ -549,6 +549,7 @@ class Inbox {
   items = [];
   #time = new WeakMap();
   #recent = new Map();
+  #ended = new Set();
 
   #priority(n) {
     if (n.uncertain) return 4;
@@ -594,6 +595,18 @@ class Inbox {
     const passive = x => sameSession(x) && !x.ticket && !x.receipt;
     const timed = Number.isSafeInteger(n.time);
     const time = timed ? n.time : Date.now();
+    // A Stop can arrive before a delayed permission hook, or echo a question
+    // we already displayed. Retire only previews, never a live decision.
+    if (n.provider === 'codex' && n.app === 'Codex' && n.key && n.turnId && !n.receipt) {
+      const turn = JSON.stringify([n.key, n.turnId]);
+      if (n.kind === 'approval' && !n.ticket && this.#ended.has(turn)) return false;
+      if (n.kind === 'done' || (n.kind === 'question' && n.guessed)) {
+        this.#ended.add(turn);
+        if (this.#ended.size > 64) this.#ended.delete(this.#ended.values().next().value);
+        for (const x of this.items.filter(x => passive(x) && x.provider === 'codex' &&
+          x.turnId === n.turnId && x.kind === 'approval')) this.dismiss(x);
+      }
+    }
     if (n.ticket) {
       if (this.#recent.has('ticket:' + n.ticket) || this.items.some(x => x.ticket === n.ticket)) return false;
       // Only a matching call within the same turn identifies a passive echo.
@@ -931,6 +944,8 @@ function showNotice(n = notices.find(item=>!item.silenced)) {
       'Check the original terminal before trying again.' : 'Check the original terminal for the outcome.';
   }
   $('terminal').hidden = !n.terminal;
+  $('terminal').disabled = false;
+  $('terminal').title = n.findTab ? 'Find this Codex tab across Spaces. macOS may ask for Automation access to iTerm.' : '';
   $('terminal').textContent = n.terminal ? 'Show ' + n.terminal : '';
   $('separate').firstChild.textContent = resumeChat ? 'Back to chat ' : 'Quick ask ';
   badge();
@@ -972,7 +987,12 @@ function onNotice(n) {
     badge();
     return;
   }
-  if (!alerts.add(n)) return;
+  if (!alerts.add(n)) {
+    // A duplicate Stop can still retire an obsolete permission preview.
+    if (shown && !notices.includes(shown)) { leaveCard(); fold(true); }
+    badge();
+    return;
+  }
   if (n.silenced) {
     if (shown && !notices.includes(shown)) {
       leaveCard();
@@ -1002,14 +1022,41 @@ $('dismiss').onclick = () => {
   alerts.dismiss(shown);
   showNotice();
 };
-$('terminal').onclick = async () => {
+$('terminal').onclick = () => openTerminal();
+async function openTerminal(linkOnly = false) {
   const n = shown;
-  if (!n?.terminal || !ui) return;
-  const opened = await ui.terminal(n.term, n.route);
+  const button = $('terminal');
+  if (!n?.terminal || !ui || button.disabled) return;
+  clearTimeout(autoFold);
+  button.disabled = true;
+  button.textContent = 'Opening…';
+  $('terminalHelp').textContent = '';
+  let opened = false;
+  try { opened = await ui.terminal(n.term, n.route, linkOnly); }
+  catch { /* Keep the alert available for retry if the IPC call fails. */ }
   if (shown !== n) return;
-  if (opened) fold(true);
-  else $('terminalHelp').textContent = 'Bring the original terminal to the front manually.';
-};
+  button.disabled = false;
+  button.textContent = 'Show ' + n.terminal;
+  if (opened === true) return fold(true);
+  const app = n.terminal.replace(/ tab$/, '');
+  const help = $('terminalHelp');
+  const reasons = {
+    expired:'This alert’s terminal link expired.',
+    ambiguous:'Several iTerm panes are running Codex in this folder. Bindy can’t tell which one sent this alert.',
+    missing:'Couldn’t find a matching iTerm pane. The session may have closed.',
+    offscreen:'iTerm didn’t show the selected pane. Check your other Spaces in Mission Control.',
+    denied:'To find a tab across Spaces, allow iTerm control in System Settings → Privacy & Security → Automation.'
+  };
+  help.textContent = (reasons[opened] || 'Couldn’t bring ' + app + ' forward. Try again.') +
+    ($('origin').hidden ? '' : ' You can copy the resume command under Original chat.');
+  if (n.findTab && !linkOnly && (opened === 'denied' || opened === false)) {
+    const link = el('button','notification-link','Try iTerm link without Automation');
+    link.onclick = () => openTerminal(true);
+    help.append(' ',link);
+  }
+  layout();
+  help.scrollIntoView({ block:'nearest' });
+}
 function setMode() {
   const p = $('agent').value;
   $('mode').value = 'read';
@@ -1558,8 +1605,9 @@ async function start() {
       const indicator = $('connection');
       indicator.hidden = false;
       indicator.dataset.state = status.state;
-      indicator.title = status.detail;
-      indicator.textContent = status.needsReview ? 'Review /hooks' : ({interactive:'Interactive', alerts:'Alerts only', offline:'Offline'})[status.state];
+      indicator.title = status.detail+' Open alert setup.';
+      indicator.onclick=()=>ui.settings?.('setup');
+      indicator.textContent = status.needsReview ? 'Finish setup' : ({interactive:'Interactive', alerts:'Alerts only', offline:'Offline'})[status.state];
     }
     updateConnection(data.connection);
     ui.connectionChanged?.(updateConnection);
