@@ -249,7 +249,12 @@ function onNotice(n) {
     badge();
     return;
   }
-  if (!alerts.add(n)) return;
+  if (!alerts.add(n)) {
+    // A duplicate Stop can still retire an obsolete permission preview.
+    if (shown && !notices.includes(shown)) { leaveCard(); fold(true); }
+    badge();
+    return;
+  }
   if (n.silenced) {
     if (shown && !notices.includes(shown)) {
       leaveCard();

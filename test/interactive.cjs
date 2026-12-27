@@ -63,7 +63,7 @@ if (!process.versions.electron) {
         case 'thread/read':
         case 'thread/resume': {
           const id = m.params.threadId;
-          result = {thread:{id,source:'cli',name:id === A ? 'Navigation' : 'Simulation',
+          result = {approvalsReviewer:'auto_review',thread:{id,source:'cli',name:id === A ? 'Navigation' : 'Simulation',
             cwd,status:{type:'active',activeFlags:[]},turns:[]}};
           if (m.method === 'thread/resume') { socket.thread = id; sockets.set(id,socket); }
           break;
@@ -114,6 +114,14 @@ if (!process.versions.electron) {
         watch(A); watch(B);
         await until(() => sockets.has(A) && sockets.has(B), 'both threads to resume');
         assert.notEqual(sockets.get(A),sockets.get(B));
+        const {send}=require('../src/pipe.cjs');
+        const {normalize}=require('../src/events.cjs');
+        for (let i=0;i<20;i++) {
+          assert(send(normalize('codex',{hook_event_name:'PermissionRequest',session_id:A,turn_id:turnId,
+            cwd,tool_name:'Bash',tool_input:{description:'Check project alerts',command:'fixture-check'}})));
+        }
+        await sleep(1050);
+        assert(await exec('compact && notices.length===0'),'Automatic review must never open the paperclip');
         sockets.get(A).receive({id:17,method:'item/tool/requestUserInput',
           params:{threadId:A,turnId,itemId:'q',isBlocking:true,questions:[
             {id:'x',question:'Which frame?',header:'Frame',isSecret:false,isOther:true,

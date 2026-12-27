@@ -6,6 +6,7 @@ class Inbox {
   items = [];
   #time = new WeakMap();
   #recent = new Map();
+  #ended = new Set();
 
   #priority(n) {
     if (n.uncertain) return 4;
@@ -51,6 +52,18 @@ class Inbox {
     const passive = x => sameSession(x) && !x.ticket && !x.receipt;
     const timed = Number.isSafeInteger(n.time);
     const time = timed ? n.time : Date.now();
+    // A Stop can arrive before a delayed permission hook, or echo a question
+    // we already displayed. Retire only previews, never a live decision.
+    if (n.provider === 'codex' && n.app === 'Codex' && n.key && n.turnId && !n.receipt) {
+      const turn = JSON.stringify([n.key, n.turnId]);
+      if (n.kind === 'approval' && !n.ticket && this.#ended.has(turn)) return false;
+      if (n.kind === 'done' || (n.kind === 'question' && n.guessed)) {
+        this.#ended.add(turn);
+        if (this.#ended.size > 64) this.#ended.delete(this.#ended.values().next().value);
+        for (const x of this.items.filter(x => passive(x) && x.provider === 'codex' &&
+          x.turnId === n.turnId && x.kind === 'approval')) this.dismiss(x);
+      }
+    }
     if (n.ticket) {
       if (this.#recent.has('ticket:' + n.ticket) || this.items.some(x => x.ticket === n.ticket)) return false;
       // Only a matching call within the same turn identifies a passive echo.

@@ -38,7 +38,7 @@ async function check(result, env) {
   const ok = await pending;
   assert(ended);
   assert.deepEqual(calls.map(c => c.method), ['initialize','initialized','hooks/list']);
-  assert.deepEqual(calls[2].params, {cwds:['/fixture']});
+  assert.deepEqual(calls[2].params, env.CODEX_THREAD_ID ? {threadId:env.CODEX_THREAD_ID} : {cwds:['/fixture']});
   const output = logs.join('\n');
   assert.doesNotMatch(output, /private/);
   return {ok, output};
@@ -104,4 +104,13 @@ test('Doctor prioritizes completions and handles legacy, disabled and already tr
   const partial=await run();
   assert.match(partial.output,/Turn finished alerts are ready/);
   assert.match(partial.output,/select PreToolUse/);
+});
+
+test('Doctor checks the active conversation when a thread exists and suggests a reload for an empty menu', async t=>{
+  const {env}=fixture(t);
+  env.CODEX_THREAD_ID='944f8584-1111-4444-9999-333333333333';
+  const {ok,output}=await check({result:{data:[{hooks:[],errors:[]}]}},env);
+  assert.equal(ok,false);
+  assert.match(output,/Reload open chats/);
+  assert.doesNotMatch(output,/npm run setup|944f8584/);
 });

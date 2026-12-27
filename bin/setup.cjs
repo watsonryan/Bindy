@@ -180,8 +180,9 @@ function main([action = 'install', target = 'codex', ...extra]) {
   const providers = target === 'both' ? ['codex','claude'] : [target==='claude-interactive'?'claude':target];
   providers.map(provider => plan(provider, action, process.env, target==='claude-interactive')).forEach(entry => execute(entry, action));
   if (action === 'install') {
-    console.log('Restart the selected CLI and review Bindy’s commands in /hooks.');
+    if (providers.includes('claude')) console.log('Restart Claude Code and review Bindy’s commands in /hooks.');
     if (providers.includes('codex')) {
+      console.log('In an existing chat, choose Setup → Reload open chats in Bindy, then reopen /hooks. Or start codex in a new terminal tab.');
       console.log('For turn alerts, select Stop in /hooks and press Enter.');
       console.log('Select “' + codexLabels.Stop + '” or the older bin/notify.cjs entry ending in codex --bindy-hook-v2.');
       console.log('Skip already trusted entries. Review the command and, if you recognize it, press lowercase t on that entry only.');

@@ -127,6 +127,10 @@ function normalize(provider, e, env = process.env, time = Date.now()) {
   const call = e.hook_event_name === 'Elicitation' ? e.elicitation_id : e.tool_use_id;
   if (provider !== 'api' && typeof call === 'string' && call)
     event.call = callDigest(key, kind, call);
+  // Codex permission previews generally have no tool ID. Use an opaque
+  // fingerprint for short-lived duplicate detection only, never for routing.
+  if (provider==='codex' && kind==='approval' && !event.call && typeof input.command==='string' && input.command)
+    event.previewKey=digest([key,e.turn_id,tool,input.command,input.description],16);
   if (!hidden && provider === 'codex' && threadID(id) && turnID(e.turn_id)) {
     event.threadId = id;
     event.turnId = e.turn_id;
@@ -145,6 +149,8 @@ function validate(x) {
   if (['codex', 'claude', 'api'].includes(x.provider)) event.provider = x.provider;
   if (typeof x.projectId === 'string' && /^[a-f0-9]{16}$/.test(x.projectId)) event.projectId = x.projectId;
   if (typeof x.call === 'string' && /^[a-f0-9]{12}$/.test(x.call)) event.call = x.call;
+  if (event.provider==='codex' && event.kind==='approval' && typeof x.previewKey==='string' &&
+      /^[a-f0-9]{16}$/.test(x.previewKey)) event.previewKey=x.previewKey;
   if (Number.isSafeInteger(x.time) && x.time > 0 && x.time <= 8640000000000000) event.time = x.time;
   if (canTarget(x)) event.target = x.target;
   if (event.provider === 'codex' && event.kind === 'question' && x.asyncQuestion === true)
@@ -155,4 +161,20 @@ function validate(x) {
   }
   return event;
 }
-module.exports = { normalize, validate, terminals, callDigest, frameLimit, projectInfo, clean };
+// Bound replay protection independently of the renderer lifetime. A new
+// live request is always shown, even if the preview or reason was identical.
+function createApprovalFilter() {
+  const recent=new Map();
+  return (event,now=Date.now())=>{
+    if (event.provider!=='codex' || event.ticket || event.kind!=='approval') return true;
+    const identity=event.call || event.previewKey;
+    if (!identity) return true;
+    const key=JSON.stringify([event.key,event.turnId,identity]);
+    if (recent.get(key)>now) return false;
+    recent.delete(key);
+    recent.set(key,now+30000);
+    if (recent.size>256) recent.delete(recent.keys().next().value);
+    return true;
+  };
+}
+module.exports = { createApprovalFilter, normalize, validate, terminals, callDigest, frameLimit, projectInfo, clean };

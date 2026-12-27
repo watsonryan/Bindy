@@ -46,6 +46,7 @@ function onState({active,detail}) {
   control?.connection(connection);
   if (live && win && !win.isDestroyed()) win.webContents.send('connection-changed',connection);
 }
+const allowApproval = require('./events.cjs').createApprovalFilter();
 const bridge = createLive({ openCodex, emit:receive, onState });
 const claude = createClaude({ emit:receive, onObserved:event=>control?.observed(event) });
 let reviewingClaude = false;
@@ -66,7 +67,7 @@ function routeHook(event) {
     checkedHooks.add(event.kind);
     void providerStatus('codex').then(onCodexStatus).catch(()=>{});
   }
-  control?.observed(event);
+  if (event.provider!=='codex') control?.observed(event);
   if (!alertsOnly) bridge.hook(event);
   else if (event.kind !== 'watch') receive(event);
 }
@@ -98,7 +99,9 @@ function focusQuickAsk() {
   win.webContents.focus();
 }
 function receive(event) {
-  if (closing) return;
+  if (closing || !allowApproval(event)) return;
+  if (event.provider==='codex') control?.observed(event);
+  delete event.previewKey;
   const silenced = notifications.record(event);
   if (silenced && event.kind === 'done' && !event.ticket) return;
   // The optional Claude hook is synchronous. Quiet mode must not hold the

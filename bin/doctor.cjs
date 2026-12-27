@@ -15,7 +15,7 @@ function report(entry, log, env) {
     return false;
   }
   if (config.configured !== 'installed') {
-    log('Bindy hooks are ' + config.configured + '. Run '+setupCommand+', then restart Codex and review /hooks.');
+    log('Bindy hooks are ' + config.configured + '. Run '+setupCommand+', then choose Setup → Reload open chats and reopen /hooks.');
     return false;
   }
   const checks = hookChecks(entry, config);
@@ -33,7 +33,11 @@ function report(entry, log, env) {
     log(name + '  ' + (enabled === true ? 'enabled' : 'disabled') + '  ' + trust);
     if (!enabled || trust !== 'trusted') review = true;
   }
-  if (setup) log('Run '+setupCommand+', then restart Codex.');
+  if (setup && env.CODEX_THREAD_ID && checks.some(h=>h.issue==='missing')) {
+    log('Bindy is installed but this chat is missing hooks. Choose Setup → Reload open chats in Bindy, then close and reopen /hooks.');
+    return false;
+  }
+  if (setup) log('Run '+setupCommand+', then choose Setup → Reload open chats in Bindy.');
   const stop = checks.find(h => h.event === 'Stop');
   if (stop?.enabled && stop.trust === 'trusted') log('Turn finished alerts are ready.');
   if (setup || review) {
@@ -86,7 +90,9 @@ function doctor(connect = openCodex, log = console.log, cwd = process.cwd(), env
         initialized = true;
         log('Connected to the local Codex app server.');
         send({method:'initialized'});
-        if (!finished) send({id:2, method:'hooks/list', params:{cwds:[cwd]}});
+        // Match the /hooks browser when invoked from within a Codex conversation.
+        const params=env.CODEX_THREAD_ID ? {threadId:env.CODEX_THREAD_ID} : {cwds:[cwd]};
+        if (!finished) send({id:2, method:'hooks/list', params});
         return;
       }
       const entry = response.result.data?.[0];

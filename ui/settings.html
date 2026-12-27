@@ -79,6 +79,11 @@
             </div>
             <ul id="checklist" aria-label="Codex alert status"></ul>
           </div>
+          <div id="reloadHelp" hidden>
+            <span>Empty <code>/hooks</code> menu?</span>
+            <button data-hook="reloadCodex" title="Reload settings for all chats on the local Codex server">Reload open chats</button>
+          </div>
+          <p id="codexResult" role="status"></p>
           <div class="actions" hidden><button data-hook="codex">Install</button><button data-hook="removeCodex">Remove</button></div>
         </article>
         <article id="claude">

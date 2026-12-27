@@ -33,7 +33,7 @@ brew install --cask watsonryan/bindy/bindy
 ## Get an alert when Codex finishes
 
 1. With the Codex CLI installed, open Bindy. Click the glasses in the menu bar and choose **Set up Codex alerts…** or **Settings & hook status… → Setup**. If the hooks are missing, click **Install** beside Codex.
-2. Click **Copy /hooks**. Start `codex` in your terminal, sign in if needed and paste `/hooks` at the Codex prompt. Press **Enter**.
+2. Click **Copy /hooks**. Paste it at the Codex prompt and press **Enter**. If you see “No hooks installed for this event,” click **Reload open chats** in Bindy, close the old menu with **Esc** and reopen `/hooks`.
 3. Select **Stop** and press **Enter**. Highlight **Bindy · Turn finished**. Older installs may say **Unnamed hook · new**. Check that the command runs your copy of Bindy’s `bin/notify.cjs` and ends in `codex --bindy-hook-v2`. Press **t** on that entry to trust it.
 4. Press **Esc** twice and ask Codex to “Reply with OK.” Bindy should pop up when the reply finishes. **Test pop-up** shows a local example only.
 

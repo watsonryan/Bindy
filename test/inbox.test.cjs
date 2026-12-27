@@ -135,3 +135,48 @@ test('a close racing ahead of a request prevents a stale action', () => {
   assert.equal(inbox.add(event('approval', 1, { ticket:'t' })), false);
   assert.deepEqual(inbox.items, []);
 });
+
+test('Codex Stop retires passive approval previews only for its own session and turn', () => {
+  const current = { provider:'codex', turnId:'t1' };
+  for (const stop of [
+    event('done', 20, current),
+    event('question', 20, {...current, guessed:true, text:'Anything else?'})
+  ]) {
+    const inbox = new Inbox();
+    const keep = [
+      event('approval', 1, {...current, ticket:'live', call:'review'}),
+      event('question', 2, {...current, text:'Which frame?'}),
+      event('approval', 3, {...current, call:'other-session', key:'another'}),
+      event('approval', 4, {...current, call:'other-turn', turnId:'t2'}),
+      event('approval', 5, {...current, call:'no-turn', turnId:undefined}),
+      event('approval', 6, {...current, call:'other-provider', provider:'api'})
+    ];
+    for (const item of keep) assert(inbox.add(item));
+    assert(inbox.add(event('approval', 7, {...current, call:'first'})));
+    assert(inbox.add(event('approval', 8, current)));
+    assert(inbox.add(stop));
+    assert.deepEqual(new Set(inbox.items), new Set([...keep, stop]));
+    inbox.dismiss(stop);
+    assert.equal(inbox.add(event('approval', 30, {...current, call:'late'})), false);
+    assert.equal(inbox.add(event('approval', 31, current)), false);
+    assert(inbox.add(event('approval', 32, {...current, ticket:'still-live'})));
+    assert(inbox.add(event('question', 33, {...current, call:'real-question'})));
+    assert(inbox.add(event('approval', 34, {...current, turnId:'t3'})));
+  }
+});
+
+test('only an identified Codex Stop suppresses late passive approvals, even when the Stop is an echo', () => {
+  const inbox = new Inbox();
+  const current = {provider:'codex', turnId:'t1'};
+  const approval = event('approval', 1, current);
+  const question = event('question', 2, {...current, text:'Which frame?'});
+  inbox.add(approval);
+  inbox.add(question);
+  inbox.add(event('done', 3, {...current, provider:'api'}));
+  inbox.add(event('done', 4, {provider:'codex'}));
+  assert(inbox.items.includes(approval));
+  assert.equal(inbox.add({...question, guessed:true, time:5}), false);
+  assert(inbox.items.includes(question));
+  assert(!inbox.items.includes(approval));
+  assert.equal(inbox.add({...approval, time:6}), false);
+});

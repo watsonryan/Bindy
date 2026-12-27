@@ -2,7 +2,8 @@
 const { BrowserWindow, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, nativeTheme, app } = require('electron');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
-const { main:setup } = require('../bin/setup.cjs');
+const { reloadCodex } = require('./reload.cjs');
+const { main:setup, inspectHooks } = require('../bin/setup.cjs');
 const { send:sendAlert } = require('./pipe.cjs');
 const { normalize } = require('./events.cjs');
 const { getStatus } = require('./status.cjs');
@@ -46,7 +47,7 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
   function status() {
     let login = false, loginError = '';
     try { login = getLogin(); } catch(e) { loginError = e.message; }
-    return { mac, login, loginError, canManageHooks:true, appearance:appearance.get(), registered:keys.registered, shortcut:keys.shortcut,
+    return { mac, login, loginError, canManageHooks:true, canReloadCodex:true, appearance:appearance.get(), registered:keys.registered, shortcut:keys.shortcut,
       override:!!process.env.BINDY_SHORTCUT, standard:DEFAULT, online, connection, seen:{...seen},
       private:process.env.BINDY_PRIVATE === '1' };
   }
@@ -118,10 +119,17 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
     menu();
     return value;
   }
+  // A folder inventory can include new hooks before a running chat sees them.
+  // Keep this explicit action separate from the read-only settings checks.
+  async function refreshOpenChats() {
+    return await reloadCodex()
+      ? 'Settings reloaded. Press Esc to close the old menu, then reopen /hooks in Codex.'
+      : 'Couldn’t reload open chats. Start codex in a new terminal tab and open /hooks there.';
+  }
   let changingHooks = false;
   async function changeHooks(request) {
     const choices = {
-      codex:['install','codex'], removeCodex:['remove','codex'],
+      codex:['install','codex'], reloadCodex:['reload','codex'], removeCodex:['remove','codex'],
       claude:['install','claude'], interactive:['install','claude-interactive'], removeClaude:['remove','claude']
     };
     if (typeof request!=='string' || !Object.hasOwn(choices,request)) throw Error('Unknown hook action.');
@@ -129,10 +137,15 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
     changingHooks = true;
     try {
       const [action,target]=choices[request];
+      if (action==='reload') {
+        if (inspectHooks('codex').configured!=='installed') throw Error('Install the Codex hooks first.');
+        return await refreshOpenChats();
+      }
       const cli=target==='codex'?'Codex':'Claude Code';
       const install=action==='install';
       const mode=request==='interactive'?'Interactive review can pause supported questions and Bash requests for up to 55 seconds. You can answer or decide in Bindy. ':
-        request==='claude'?'This sets Claude Code to notifications only. ':'';
+        request==='claude'?'This sets Claude Code to notifications only. ':
+        request==='codex'?'Bindy will ask Codex to reload settings in all open chats on the local server. ':'';
       const choice=await dialog.showMessageBox(panel,{
         type:'question', message:(install?'Set up':'Remove')+' Bindy hooks for '+cli+'?',
         detail:mode+'Bindy will update your '+cli+' user settings and back up an existing file. Trust and approval policies stay unchanged.',
@@ -140,6 +153,7 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
       });
       if (choice.response!==1) return '';
       setup([action,target]);
+      if (request==='codex') return await refreshOpenChats();
       const reviewing=target==='codex' ? false : await refreshClaude();
       if (request==='interactive' && !reviewing)
         return 'Hooks saved. Review is unavailable. Check privacy mode and restart Bindy and Claude Code.';

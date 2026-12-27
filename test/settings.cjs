@@ -124,10 +124,20 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
         await action('codex');
         assert.equal(inspectHooks('codex').configured,'installed');
         assert.equal(inspectHooks('claude').configured,'absent');
+        assert(await js("!!document.querySelector('[data-hook=reloadCodex]')"),'offer a reload for an empty /hooks view');
+        assert.match(await js("$('codexResult').textContent"),/new terminal tab/);
+        const hooksFile=path.join(process.env.CODEX_HOME,'hooks.json');
+        const before=fs.readFileSync(hooksFile,'utf8');
+        await action('reloadCodex');
+        assert.match(await js("$('codexResult').textContent"),/new terminal tab/);
+        assert.equal(fs.readFileSync(hooksFile,'utf8'),before);
         await checkSetup(win,js);
+        // Another chat may have the old list even after trust was granted elsewhere.
+        await action('reloadCodex');
+        assert.match(await js("$('codexResult').textContent"),/new terminal tab/);
         await action('removeCodex');
         assert.equal(inspectHooks('codex').configured,'absent');
-        assert(await js("$('hookGuide').hidden"),'guide hidden after removing Codex hooks');
+        assert(await js("$('hookGuide').hidden && !document.querySelector('[data-hook=reloadCodex]').offsetHeight"),'guide and reload hidden after removing Codex hooks');
         await action('claude');
         assert.equal(inspectHooks('claude').interactive,false);
         await action('interactive');
@@ -182,7 +192,7 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     trust(['Stop','PreToolUse','PermissionRequest','UserPromptSubmit']);
     await js("$('refresh').click()");
     await ready(4);
-    assert(await js("$('nextStep').hidden"),'no next step after trusting all four hooks');
+    assert(await js("$('nextStep').hidden && !$('codexResult').textContent"),'no stale guidance after trusting all four hooks');
     console.log('Setup guide, tray shortcut, focus and manual trust refresh passed.');
   }
   async function checkNotifications(win,js) {

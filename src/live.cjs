@@ -49,10 +49,17 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     emit({kind:'closed', ticket:rec.ticket, reason, sent:!!rec.sent,
       receipt:rec.sent ? receipt : 'closed', time:Date.now()});
   }
+  function needsPreview(link,hint) {
+    // PermissionRequest runs *before* Codex selects a reviewer. An automatic
+    // review needs no human response. Only filter passive hints here, never
+    // actual approval RPCs, even if several share a reason or parent item.
+    if (hint.kind==='approval' && link.autoReview) return false;
+    return !hint.call || !link.seen.has(hint.call);
+  }
   function clearHints(link, deliver = false, keepProse = false) {
     for (const [timer,hint] of link.pending) {
       clearTimeout(timer);
-      if (deliver && !link.seen.has(hint.call)) emit(hint);
+      if (deliver && needsPreview(link,hint)) emit(hint);
     }
     link.pending.clear();
     if (!keepProse) {
@@ -195,7 +202,10 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     if (m.method === 'item/completed' || m.method === 'item/fileChange/patchUpdated') {
       const id = p.item?.id ?? p.itemId;
       link.items.delete(id);
-      if (m.method === 'item/completed') link.completed.add(id);
+      if (m.method === 'item/completed') {
+        link.completed.add(id);
+        if (isId(id)) link.seen.add(callDigest(link.hint.key,'approval',id));
+      }
       for (const rec of link.requests.values()) {
         if (rec.rpc.params.itemId === id) remove(rec, m.method === 'item/completed' ? 'Item finished' : 'Patch changed');
       }
@@ -264,6 +274,7 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     }
     if (link.closed) return;
     const joined = verify(link,result?.thread);
+    link.autoReview = ['auto_review','guardian_subagent'].includes(result.approvalsReviewer);
     link.cwd = joined.cwd ?? thread.cwd;
     link.projectInfo = projectInfo(link.cwd);
     if (!link.projectInfo.projectId)
@@ -341,7 +352,10 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     if (link && link.turn !== hint.turnId) {
       // A late notice from a previous turn must never reassign an open prompt.
       if (link.finished.has(hint.turnId)) return;
-      if (hint.kind !== 'watch') { emit(hint); return; }
+      if (hint.kind !== 'watch') {
+        if (hint.kind!=='approval' || !link.autoReview) emit(hint);
+        return;
+      }
       if (hint.time < link.hint.time) return;
       // An old hook process may finish late. Only the live server can
       // supersede a still-pending ticket, even within the same thread.
@@ -363,12 +377,13 @@ function createLive({ openCodex, emit, onState, rpcMs = 5000, idleMs = 30 * 60 *
     if (hint.kind === 'watch') return;
     if (link && hint.guessed) { void followUp(link,hint); return; }
     if (link && hint.kind !== 'done') {
-      // A parallel approval can share a kind and turn with a live request.
-      // Only suppress a fallback if its actual tool ID was seen.
-      if (hint.call && link.seen.has(hint.call)) return;
+      if (!needsPreview(link,hint)) return;
       const timer = setTimeout(() => {
+        // A cold resume can take longer than the preview delay. The socket
+        // and RPC timeouts will close the link and flush on a real failure.
+        if (hint.kind==='approval' && !link.ready && !link.closed) return timer.refresh();
         link.pending.delete(timer);
-        if (!link.closed && link.turn === hint.turnId && !link.seen.has(hint.call)) emit(hint);
+        if (!link.closed && link.turn === hint.turnId && needsPreview(link,hint)) emit(hint);
       },fallbackMs);
       link.pending.set(timer,hint);
       timer.unref();

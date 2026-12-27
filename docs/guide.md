@@ -53,14 +53,14 @@ You can also use the commands below. Setup changes the selected CLI’s user con
 | Inspect both configurations | `bindyctl setup status both` | `npm run setup -- status both` |
 | Test a passive notification | `bindyctl demo-alert question` | `npm run demo-alert -- question` |
 
-Restart the affected clients after setup. If you change Claude Code review mode from the command line, also restart Bindy. Installing `both` selects Codex plus **passive** Claude alerts, even if you previously enabled interactive Claude review. See [Claude Code setup](claude.md) for supported requests, versions and time limits.
+After command-line setup, choose **Setup → Reload open chats** for Codex. Restart Claude Code if you changed its hooks. If you change Claude Code review mode from the command line, also restart Bindy. Installing `both` selects Codex plus **passive** Claude alerts, even if you previously enabled interactive Claude review. See [Claude Code setup](claude.md) for supported requests, versions and time limits.
 
 ### Check Codex
 
 #### Get a pop-up when a turn finishes
 
 1. Click **Finish setup** on the paperclip, or open the glasses menu and choose **Set up Codex alerts…** or **Settings & hook status… → Setup**. Click **Install** beside Codex if the hooks are missing. **0 of 4 ready** after installation means you still need to review them in Codex.
-2. Click **Copy /hooks**. If you just installed the hooks, start a fresh `codex` session in your project. Paste or type `/hooks` at the Codex prompt and press **Enter**.
+2. Click **Copy /hooks**. Paste or type `/hooks` at the Codex prompt and press **Enter**. If the event is empty, [reload the open chats](#troubleshooting).
 3. Use the arrow keys to highlight **Stop**. Press **Enter** to see its commands, then highlight **Bindy · Turn finished**. Bindy keeps older entries in place, so yours may say **Unnamed hook · new**.
 4. Read the whole command. It should run your Node executable or Bindy’s `bindy-node`, point to this installation’s `bin/notify.cjs` and end with `codex --bindy-hook-v2`. If you recognize the command, press **t** while that entry is highlighted. If it’s already trusted but disabled, press **Space** to enable it.
 5. Press **Esc** twice. Ask Codex to “Reply with OK.” Bindy should pop up as soon as Codex finishes that turn. You can leave the terminal open.
@@ -82,9 +82,15 @@ In `/hooks`, open each event below with **Enter**. Skip entries that are already
 
 On the main event list, **t** means **Trust all**. Only use it after verifying that every command awaiting review in this project belongs to Bindy and you want all of them. Return to **Setup** to check for **4 of 4 ready**.
 
+**Automatic reviews.** On a verified Codex connection with automatic review enabled, Bindy ignores early permission notices. Actual approval requests still appear. When Bindy only has a terminal preview, it groups identical Codex permission notices for the same chat, turn and command for 30 seconds. This never sends a decision.
+
 #### Troubleshooting
 
-Run `bindyctl doctor` from a second terminal in the project. From source, run `npm run doctor` in the checkout or `node /path/to/Bindy/bin/doctor.cjs` from your project. This checks the local Codex connection and hook registrations without joining a chat.
+**“No hooks installed for this event”** can appear in a chat that was open before installation. Bindy’s **Install** and **Repair** buttons ask the local Codex server to reload settings for all its open chats. You can also choose **Setup → Reload open chats**. Press **Esc** until you reach the Codex prompt, then reopen `/hooks`. Reloading leaves the hook files and your trust decisions unchanged.
+
+If the server is unavailable, leave the current chat open and run `codex` in a new terminal tab in the same folder. Use `/hooks` there. Clients running without the shared server need a fresh session to pick up the change.
+
+Run `bindyctl doctor` from a second terminal in the project. From source, run `npm run doctor` in the checkout or `node /path/to/Bindy/bin/doctor.cjs` from your project. Doctor checks the same hook list as the terminal when `CODEX_THREAD_ID` is available. Otherwise it checks what's installed for that folder. It never joins a conversation.
 
 To check questions, ask Codex in Plan mode to offer two choices using a structured question. Confirm that the card shows the right session. The sample alert commands above also accept `approval` or `done`. These samples can never authorize an action.
 

@@ -37,7 +37,7 @@ async function until(predicate, label) {
 }
 
 function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 'cli', originator,
-  sessionId, resumeSource, pages, confirmMs, fallbackMs, earlyStart} = {}) {
+  sessionId, resumeSource, approvalsReviewer, resumeDelayMs, pages, confirmMs, fallbackMs, earlyStart} = {}) {
   const sockets = [], events = [], methods = [], turns = [], states = [];
   const last = {id:'t1',status:'completed',items:[
     {type:'agentMessage',text:'I need your preference.\nWhich step?',phase:'final_answer'}
@@ -66,6 +66,7 @@ function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 
           const isResume = m.method === 'thread/resume';
           const id = isResume && redirect ? B : m.params.threadId;
           result = {thread:{id, source, originator, sessionId:sessionId || id, status:{type:follow?'idle':'active',activeFlags:[]},cwd,turns:[]}};
+          if (isResume && approvalsReviewer) result.approvalsReviewer=approvalsReviewer;
           if (isResume && resumeSource) result.thread.source = resumeSource;
           if (isResume) socket.thread = m.params.threadId;
           break;
@@ -79,7 +80,8 @@ function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 
         case 'thread/unsubscribe': result = {status:'unsubscribed'}; break;
         default: return; // Notifications such as initialized have no response.
       }
-      queueMicrotask(() => socket.receive({id:m.id, result}));
+      if (resumeDelayMs && m.method==='thread/resume') setTimeout(()=>socket.receive({id:m.id,result}),resumeDelayMs);
+      else queueMicrotask(() => socket.receive({id:m.id, result}));
     };
     socket.close = () => {
       if (socket.readyState === 3) return;
@@ -467,4 +469,56 @@ test('verified live requests carry the project ID of their corresponding termina
     assert.equal(e.projectId,source.projectId);
     assert.equal(e.project,'mission');
   }
+});
+
+function passiveApproval(session=A,extra={}) {
+  return normalize('codex',{session_id:session,turn_id:'t1',cwd,hook_event_name:'PermissionRequest',
+    tool_name:'Bash',tool_input:{description:'Check project alerts',command:'fixture-check'},...extra},{});
+}
+
+test('automatic reviews never become human approval prompts, even during connection or disconnect',async t=>{
+  for (const approvalsReviewer of ['auto_review','guardian_subagent']) {
+    const {live,events,sockets}=fixture(t,{approvalsReviewer,fallbackMs:12});
+    live.hook(passiveApproval());
+    const socket=await until(()=>sockets.find(s=>s.thread===A),'auto-review chat');
+    for (let i=0;i<20;i++) live.hook(passiveApproval());
+    await sleep(45);
+    live.hook(passiveApproval());
+    socket.close();
+    assert.equal(events.length,0);
+  }
+});
+
+test('actual approval callbacks, questions and completion still work with automatic review',async t=>{
+  const {live,events,attach,request}=fixture(t,{approvalsReviewer:'auto_review',fallbackMs:12});
+  const a=await attach(A);
+  live.hook(passiveApproval());
+  const first=await request(a,approval(A,11));
+  const second=await request(a,approval(A,12));
+  assert.notEqual(first,second);
+  await request(a,question(A,13));
+  live.hook({...watch(A),kind:'done',text:'Done'});
+  await sleep(50);
+  assert.deepEqual(events.map(e=>e.kind),['approval','approval','question','done']);
+  assert.equal(a.replies.length,0);
+});
+
+test('manual review still shows terminal fallback, except for a completed command with matching ID',async t=>{
+  const {live,events,sockets}=fixture(t,{approvalsReviewer:'user',fallbackMs:12});
+  live.hook({...passiveApproval(),kind:'watch'});
+  const a=await until(()=>sockets.find(s=>s.thread===A),'manual chat');
+  live.hook(passiveApproval(A,{tool_use_id:'ended'}));
+  a.receive({method:'item/completed',params:{threadId:A,turnId:'t1',item:{type:'commandExecution',id:'ended'}}});
+  live.hook(passiveApproval());
+  await sleep(55);
+  assert.equal(events.length,1);
+  assert.equal(events[0].kind,'approval');
+  assert.equal(events[0].call,undefined);
+});
+
+test('a slow handshake does not let passive auto-review hooks beat the reviewer check',async t=>{
+  const {live,events}=fixture(t,{approvalsReviewer:'auto_review',fallbackMs:10,resumeDelayMs:50});
+  live.hook(passiveApproval());
+  await sleep(95);
+  assert.equal(events.length,0);
 });

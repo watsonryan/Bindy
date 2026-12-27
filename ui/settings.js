@@ -149,11 +149,14 @@ $('providers').onclick=async event=>{
   lockHooks(true);
   error();
   try {
-    $('hookResult').textContent=await api.hooks(request);
+    const result=$(event.target.closest('#codex')?'codexResult':'hookResult');
+    result.textContent=request==='reloadCodex'?'Reloading Codex settings…':'';
+    result.textContent=await api.hooks(request);
     await refresh();
-  } catch(e) { error(e.message); }
+  } catch(e) { $('codexResult').textContent=''; error(e.message); }
   finally { lockHooks(false); }
 };
+let previousTrust;
 async function refresh() {
   lockHooks(true);
   $('refresh').textContent='Checking…';
@@ -168,7 +171,12 @@ async function refresh() {
         info.trust==='trusted'?'ok':info.configured==='absent'?'':'warn');
       row.querySelector('p').textContent=name==='codex' && info.configured==='absent' && info.path
         ? 'Install to get alerts when Codex finishes or needs your input.' : info.detail;
-      if (name==='codex') showGuide(info);
+      if (name==='codex') {
+        showGuide(info);
+        $('reloadHelp').hidden=!installed || !state.canReloadCodex;
+        if (info.trust==='trusted' && previousTrust!=='trusted') $('codexResult').textContent='';
+        previousTrust=info.trust;
+      }
       const actions=row.querySelector('.actions');
       actions.hidden=!state.canManageHooks || !api.hooks;
       const install=actions.querySelector('button');

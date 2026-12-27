@@ -368,3 +368,24 @@ test('named API projects are stable across sessions and cannot mute a matching C
   assert.equal(api({project:approval.cwd}).project,'orbit');
   assert.equal(api({}).projectId,undefined);
 });
+
+test('a burst of repeated terminal-only approvals gets one alert per command, chat and turn',()=>{
+  const { createApprovalFilter }=require('../src/events.cjs');
+  const allow=createApprovalFilter();
+  const hint=(fields={})=>validate(JSON.parse(packet(normalize('codex',{
+    ...approval,...watch,hook_event_name:'PermissionRequest',...fields
+  },{}))));
+  const sample=hint();
+  assert.doesNotMatch(JSON.stringify(sample),/private-argument/);
+  assert.equal(allow(sample,100),true);
+  for(let i=1;i<=20;i++) assert.equal(allow(hint(),100+i*100),false);
+  assert.equal(allow(hint({tool_input:{...approval.tool_input,command:'other'}}),3000),true);
+  assert.equal(allow(hint({turn_id:'next-turn'}),3000),true);
+  assert.equal(allow(hint({session_id:'0199a213-81c0-7800-8aa1-bbab2a035a54'}),3000),true);
+  assert.equal(allow({...sample,ticket:'live'},3000),true);
+  assert.equal(allow({...sample,ticket:'live2'},3000),true);
+  assert.equal(allow(hint({tool_use_id:'call-one'}),3000),true);
+  assert.equal(allow(hint({tool_use_id:'call-two'}),3000),true);
+  assert.equal(allow(hint({tool_use_id:'call-one'}),3001),false);
+  assert.equal(allow(sample,65000),true);
+});
