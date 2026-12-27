@@ -27,7 +27,9 @@ jobs:
         with:
           path: _site
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.repository.has_pages
+    # The gh-pages branch publishes the site. Keep main pushes build-only.
+    # Manual deployment is available if the Pages source moves to Actions.
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     permissions:
