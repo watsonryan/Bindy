@@ -5,6 +5,7 @@
 On 27 December 2026 the local Apple silicon build passed 326 Node tests, the Electron suite and package checks. The extracted app passed checksum, signature, architecture, resource, CLI, hook and hidden renderer checks. This build uses an ad-hoc signature and has no Apple notarization.
 
 - Codex CLI 0.180.0 with a local scripted provider recovered pending questions on active threads without a new prompt. Tests covered two simultaneous blocking questions, asynchronous steering, approvals, discovery, new messages and images. Claude Code sent a test image to a local model.
+- In an isolated tmux terminal, the recovered Codex turn cleared both questions while work continued. This ran three times after adding a cleanup retry to the test harness. A separate check confirmed that one approval could be declined and another accepted after reconnection.
 - The desktop tests exercised the local test question with choices and free text. A two-launch test used a mock vault to verify opt-in storage, draft and transcript restoration, fresh model context and deletion. It did not write to the user’s keychain.
 - On macOS 15.7.3 with Electron 45.8.2 the native test captured only its own window, checked the two colors, opened Sessions and verified preview content, visibility and focus while the fixture was full-screen. Accessibility was denied, so only the paste fallback was verified. One Retina display was connected. Cross-display placement on physical monitors, successful native selection and the interactive region picker remain [manual checks](docs/mac-verification.md).
 

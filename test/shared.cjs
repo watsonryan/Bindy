@@ -53,7 +53,9 @@ async function withServer(fn, configText = '') {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    fs.rmSync(dir, { recursive:true, force:true });
+    // The optional tmux observer can still be finishing its profile cleanup
+    // after kill-server returns. Retry transient ENOTEMPTY on this fixture only.
+    fs.rmSync(dir, { recursive:true, force:true, maxRetries:5, retryDelay:100 });
   }
 }
 

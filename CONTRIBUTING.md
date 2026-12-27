@@ -21,6 +21,7 @@ You can open `ui/index.html` in a browser to work on the scripted demo. Run `npm
 | Codex questions | `npm run test:steer` checks two answers with a scripted local provider. Add `-- --tui` with tmux installed to check that the terminal clears both questions before the turn ends. |
 | Send to session | `npm run test:dashboard` checks the Electron composer. `npm run test:send` uses a local Codex CLI and scripted provider to send a screenshot and log to one of two chats in the same folder, then add instructions to the active turn. |
 | Automatic reconnection | `npm run test:recovery` uses a temporary Codex server and local model to recover pending questions without a new prompt. |
+| Codex terminal queue | With tmux installed, `npm run test:steer -- --recover --tui` checks that both questions clear in a disposable Codex terminal. `npm run test:approvals -- --recover` checks a refusal and an acceptance after reconnect. |
 | Diagnostics and saved chats | `npm run test:settings` exercises the local question. `npm run test:quick-history` launches two isolated residents with a test vault. |
 | Plot refresh | `npm run benchmark:figures -- path/to/plot.png` compares full transfer and unchanged-file validation. The desktop suite also checks decoded image reuse. |
 | Chat and changes | `npm run test:dashboard` also checks loaded sessions after a restart, streaming, patch feedback and preservation of an unsent draft. |
