@@ -1,6 +1,6 @@
 # Publishing a beta
 
-The two distribution paths below build separate archives. Pick one per tag. Each archive has its own SHA-256 checksum.
+Use the GitHub Actions build for SSH publication. The local release helper is for an authenticated maintainer publishing a locally signed build. Each archive has its own SHA-256 checksum. Never swap an archive under an existing release.
 
 ## Local build and Homebrew tap
 
@@ -21,7 +21,7 @@ The default build uses an ad-hoc signature. To sign and notarize, set `BINDY_SIG
 
 ## GitHub Actions build
 
-For a future tag without an existing release, use `gh workflow run release.yml --ref vVERSION` on the published repository. The workflow runs tests, builds the ad-hoc package and publishes a prerelease with its matching `bindy.rb`. After verifying the downloaded archive checksum, copy **that release’s** cask to the tap and commit it. The app repository workflow has no credentials for the tap.
+Pushing a new beta tag triggers the release workflow. To rerun the workflow for an existing tag without a release, use `gh workflow run release.yml --ref vVERSION` on the published repository. The workflow runs tests, builds the ad-hoc package and publishes a prerelease with its matching `bindy.rb`. After verifying the downloaded archive checksum, copy **that release’s** cask to the tap and commit it. The app repository workflow has no credentials for the tap.
 
 ## Visual assets
 

@@ -1,6 +1,11 @@
 name: Release a tagged beta
 on:
+  push:
+    tags: ['v*-beta.*']
   workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
 
 permissions:
   contents: read
@@ -52,6 +57,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c Bindy-*-mac-arm64.zip.sha256
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "An existing release is immutable."
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "Bindy $GITHUB_REF_NAME" --notes "Apple silicon beta for macOS 13+. Ad-hoc signature only, no Apple notarization. See the README for setup and source instructions." \
             Bindy-*-mac-arm64.zip Bindy-*-mac-arm64.zip.sha256 Bindy-Interactive.html bindy.rb

@@ -2,7 +2,7 @@
 
 Bindy runs on your desktop alongside your coding CLI. A terminal alert belongs to the session that raised it. **Quick ask** starts a separate conversation.
 
-[Try the demo](https://watsonryan.github.io/Bindy/) · [Installation](#install-or-upgrade) · [Multiple terminals](#working-with-multiple-terminals) · [Quick ask](#choose-a-quick-ask-model) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
+[Try the demo](../README.md#demo) · [Installation](#install-or-upgrade) · [Multiple terminals](#working-with-multiple-terminals) · [Quick ask](#choose-a-quick-ask-model) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
 
 ## Try the offline demo
 

@@ -2,9 +2,11 @@
 
 Bindy is a desktop paperclip for **Codex and Claude Code**. When one of your terminals needs a decision, Bindy shows the question or command and the session it came from. Reply in the bubble or return to that terminal.
 
-[Try the interactive demo](https://watsonryan.github.io/Bindy/) · [User guide](docs/guide.md) · [Claude Code setup](docs/claude.md) · [MIT license](LICENSE)
+[Try the interactive demo](#demo) · [User guide](docs/guide.md) · [Claude Code setup](docs/claude.md) · [MIT license](LICENSE)
 
-[![Bindy showing a terminal question and a command review](docs/assets/bindy.gif)](https://watsonryan.github.io/Bindy/)
+[![Bindy showing a terminal question and a command review](docs/assets/bindy.gif)](#demo)
+
+## Demo
 
 The demo uses scripted conversations. To try it offline, open [ui/index.html](ui/index.html) from a local copy of this repository.
 
