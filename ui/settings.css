@@ -1,0 +1,58 @@
+:root {
+  font:14px/1.38 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:var(--ink); background:light-dark(#fff9e7,#1b1e2b);
+}
+* { box-sizing:border-box }
+body,p,h1 { margin:0 }
+main { padding:0 24px 18px }
+header,.row,footer,.keys,.brand { display:flex; align-items:center; justify-content:space-between; gap:10px }
+header { padding:18px 24px 12px }
+.brand { font-size:24px; font-weight:750; letter-spacing:-1px }
+svg { width:39px; height:30px; fill:none; stroke:var(--accent); stroke-width:3.7; stroke-linecap:round }
+h1 { font-size:12px; letter-spacing:1.2px; font-weight:700; color:var(--muted); text-transform:uppercase; line-height:32px }
+.heading { margin-top:12px }
+.card { background:var(--card); border:1.5px solid var(--edge); border-radius:14px; box-shadow:0 2px var(--shadow); overflow:hidden }
+.card>.row,article { padding:11px 16px }
+.card>*+* { border-top:1px solid var(--line) }
+p { font-size:13px; margin-top:6px; overflow-wrap:anywhere }
+small,b span,footer p { font-size:12px; font-weight:400; color:var(--muted) }
+b span { font-variant-numeric:tabular-nums; margin-left:5px }
+small { display:block; margin-top:3px }
+.pill { font-size:11.5px; font-weight:650; border-radius:40px; padding:4px 10px; color:var(--muted); background:var(--subtle) }
+[data-tone="ok"] { background:light-dark(#ddf3e8,#1b453f); color:var(--success) }
+[data-tone="warn"] { background:var(--gold-bg); color:var(--gold) }
+button { font:inherit; font-weight:600; background:none; border:0; color:var(--accent); padding:6px 0; cursor:pointer }
+button:disabled,input:disabled { opacity:.58; cursor:default }
+button:focus-visible,input:focus-visible { outline:3px solid #587cff; outline-offset:2px }
+#record { border:1px solid var(--border); background:var(--selected); border-radius:7px; padding:6px 10px; white-space:nowrap; max-width:205px; text-overflow:ellipsis; overflow:hidden }
+#record.recording,#done { background:var(--action); color:white }
+#reset { font-size:19px }
+input[role=switch] { appearance:none; width:36px; height:22px; flex-shrink:0; border-radius:20px; background:light-dark(#a8abba,#62657a); cursor:pointer; margin:0; padding:3px }
+input[role=switch]:checked { background:var(--action) }
+input[role=switch]::before { display:block; content:""; background:white; width:16px; height:16px; border-radius:50%; box-shadow:0 1px 3px #0003 }
+input[role=switch]:checked::before { transform:translateX(14px) }
+#error { color:var(--danger); margin-top:13px }
+#refresh { font-size:12px }
+#done { padding:7px 18px; border-radius:8px }
+footer { margin-top:18px }
+footer p { margin:0; max-width:330px }
+#connection { color:var(--muted); font-size:12px; margin:0 0 9px }
+#appearance .row { padding-block:9px }
+.themes,.swatches { display:flex; gap:4px }
+.themes { background:var(--subtle); border-radius:10px; padding:3px }
+.themes label { position:relative; padding:5px 14px; color:var(--muted); font-size:12px; font-weight:600; border-radius:7px }
+.themes input { position:absolute; inset:0; width:100%; height:100%; opacity:0; margin:0; cursor:pointer }
+.themes label:has(:checked) { background:var(--input); color:var(--accent); box-shadow:0 1px 3px #11112630 }
+.themes label:has(:focus-visible) { outline:2px solid var(--accent) }
+.swatches { gap:11px; padding-right:3px }
+.swatches input { margin:0; appearance:none; width:24px; height:24px; border-radius:50%; background:#315bed; cursor:pointer; border:2px solid var(--card) }
+.swatches input[value=plum] { background:#914ab7 }
+.swatches input[value=teal] { background:#008478 }
+.swatches input:checked { box-shadow:0 0 0 2px var(--accent) }
+.swatches input:checked::after { content:""; display:block; width:4px; height:9px; border:solid white; border-width:0 2px 2px 0; transform:translate(7px,3px) rotate(45deg) }
+.swatches input:focus-visible { outline-offset:4px }
+[hidden] { display:none!important }
+.actions { display:flex; flex-wrap:wrap; gap:18px; margin-top:5px; font-size:12.5px }
+.actions button:last-child { color:var(--danger); margin-left:auto }
+#hookResult { color:var(--accent) }
+#hookResult:empty { display:none }

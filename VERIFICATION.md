@@ -1,0 +1,50 @@
+# Bindy 0.4.0-beta.1 verification
+
+Tested on 26 December 2026, Apple silicon, macOS 15.7.3, one display, iTerm2 3.7.6 environment, Node 25.8.0, npm 11.11.0, Electron 45.8.2, Codex CLI and app server 0.180.0. Claude Code 2.1.354 was present. Linux checks ran in a read-only Node 24 Bookworm container without network access.
+
+| Area | Observed | Still to verify |
+| --- | --- | --- |
+| User installation | The existing app server accepted the diagnostic connection. Codex reported all four hooks installed, enabled and untrusted at installation. A resident process opened the private FIFO. No Claude hooks or login entry were added. | User review in `/hooks`. Real terminal hook delivery and continuation with the signed-in account after trust. |
+| Model picker | The signed-in CLI returned nine visible models. Two read-only calls using an explicit GPT-6.3-Astra override answered correctly on the same independent Quick ask thread. Electron used a fixture to verify selection, persistence, resume and returning to the default. | Availability and cost depend on the account. Claude model aliases were tested with a stand-in CLI. |
+| Multiple clients | Two separate clients materialized threads in the same temporary directory on a real local Codex Unix socket. Bindy joined both independently. | These clients use the app-server protocol, without terminal windows or real hook trust. |
+| Two-way replies | The real server processed two simultaneous questions from a scripted loopback model. One terminal-like client answered directly. Bindy retired that card, rejected repeat submission, replied to the other request with a choice and note, and verified both continuations by tool ID. | Real model-generated terminal questions and interruption from the TUI. |
+| Command review | A separate isolated fixture offered **Cancel turn** and **Approve once**. Cancellation produced no completed calculation in one thread. Approval of the fixed calculation returned 42 in the other. | **Deny**, file changes and broader permission decisions exercised by fixtures. No live user operation was approved or denied. |
+| Desktop and inbox | The desktop, resident, interactive and offline preview checks passed in Electron with simulated events and responses. Tests cover duplicate IDs, switching cards, retained selections and drafts, uncertain delivery, one-turn edits and handling a request in the terminal first. | Tab activation, real keypresses, full-screen Spaces, multiple monitors, real shortcut conflicts and sign-in launch. |
+| Automated tests | 128 Node tests passed on macOS and 128 on Linux. No cases skipped in the full runs. | Linux desktop behavior and native packaging. |
+
+## Beta coverage
+
+The macOS Settings test exercised all themes, accents, animation, idle visibility, refresh and persistence. It tested cancel, installation, mode changes and removal for both providers with a temporary home directory. Claude review ran against a synthetic hook, private socket and real Electron controls. No model or reviewed command ran in that test. Live Claude Code review remains unverified.
+
+On Apple silicon the packaged archive passed checksum, deep signature, architecture, icon and license checks. The bundled CLI installed and removed temporary hooks. A hidden Electron harness loaded the extracted main process, preload and renderer. The ad-hoc signature has no Apple notarization. Homebrew parsed the generated cask locally. A fresh download, install from a public tap and GitHub-hosted workflows remain to be tested.
+
+## Native Mac sample
+
+In an earlier 0.4 source build, macOS registered ⌘⇧Space. Ten synthetic questions passed through the real hook executable and pipe. Bindy stayed unfocused. Delivery from starting the hook until readable window text took 71–87 ms, median 77.5 ms. The next animation frame occurred after 85–102 ms. This measures local delivery and excludes time inside the original CLI and live attachment.
+
+After three seconds idle, four Electron processes reported 0.97% summed CPU and 377 MiB summed working set. Shared pages can count more than once. This short sample does not measure long-term private memory.
+
+Invoking the shortcut callback focused the input. A local Escape event released it and preserved a draft. The settings panel recorded a temporary alternate shortcut and restored the default. Physical keyboard use and return to a specific external app were outside this test.
+
+With **Hide when idle** on, one beta run using a temporary alternate shortcut showed ten passive questions with no focus change. Median hook-to-DOM time was 129.5 ms. The separate completion disappeared after 9.8 seconds. Quick ask focused the input and preserved an unsent draft through Escape. The three-second idle sample reported 0.02% CPU and 321 MiB summed working set. Shared pages and run-to-run variability limit comparisons.
+
+## Reproduce
+
+After `npm ci`, run from this checkout
+
+```sh
+npm run check
+npm run test:codex
+npm run test:shared
+npm run test:replies
+```
+
+The shared checks use a disposable Codex profile and private Unix socket. The replies check uses scripted Responses events served only on loopback. It does not need login credentials. The name of the structured question tool and available decisions depend on the installed Codex version.
+
+**Optional isolated command check.** `npm run test:approvals` uses the same isolated server with scripted requests. It explicitly refuses one request and accepts the fixed command `node -p 6+36` in a temporary, read-only test workspace after checking the command and location. A differently wrapped command, an extra sandbox prompt, or a different policy can stop this check. It never changes the normal user's policy.
+
+**Hidden mode.** Run `npm run test:idle` with an unused Control+Option+Shift+J shortcut and keep the pointer away from the card. This opens temporary windows.
+
+**Native test.** Quit the usual resident before `npm run test:native`. The test opens windows and registers shortcuts temporarily. Run `npm run background` afterward.
+
+For the final live check, review the four commands in `/hooks`, run `npm run doctor` and use two Codex terminals in a disposable Git folder. In Plan mode, ask one to use its structured question tool. Leave a draft in Bindy and switch to the other terminal. Check that the draft still belongs to the first session. Answer from the original terminal first on a second run and verify that its controls retire. Test a benign permission request if one occurs under the existing policy. Leave it untested if there is no prompt. Check that Quick ask creates no self-notification or message in either terminal.

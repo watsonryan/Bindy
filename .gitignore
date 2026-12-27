@@ -1,0 +1,15 @@
+node_modules/
+.DS_Store
+npm-debug.log*
+dist/
+Bindy-Codex-Handoff*.md
+*.log
+.env
+.env.*
+*.bak
+*.pem
+*.p12
+*.mobileprovision
+build/*.png
+build/*.gif
+_site/

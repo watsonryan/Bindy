@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bindy Settings</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><svg viewBox="0 0 44 30" aria-hidden="true"><path d="M2 11h4M38 11h4M19 13q3-3 6 0"/><circle cx="12" cy="15" r="8"/><circle cx="32" cy="15" r="8"/></svg>Bindy</div>
+    <span class="pill" id="online">Connecting…</span>
+  </header>
+  <main>
+    <h1>Preferences</h1>
+    <section class="card">
+      <div class="row">
+        <div><b>Quick ask</b><small id="keyhelp">Click the shortcut to change it.</small></div>
+        <div class="keys"><button id="record" aria-label="Record shortcut"></button><button id="reset" aria-label="Reset shortcut" title="Restore default shortcut">↺</button></div>
+      </div>
+      <label class="row" for="login">
+        <span><b>Open at login</b><small>Start the paperclip when you sign in.</small></span>
+        <input id="login" type="checkbox" role="switch">
+      </label>
+    </section>
+    <h1 class="heading">Appearance</h1>
+    <section class="card" id="appearance">
+      <div class="row">
+        <b>Theme</b>
+        <div class="themes" role="group" aria-label="Theme">
+          <label><input type="radio" name="theme" value="auto">Auto</label>
+          <label><input type="radio" name="theme" value="light">Light</label>
+          <label><input type="radio" name="theme" value="dark">Dark</label>
+        </div>
+      </div>
+      <div class="row">
+        <b>Accent &amp; glasses</b>
+        <div class="swatches" role="group" aria-label="Accent and glasses">
+          <input type="radio" name="accent" value="blue" aria-label="Blue" title="Blue">
+          <input type="radio" name="accent" value="plum" aria-label="Plum" title="Plum">
+          <input type="radio" name="accent" value="teal" aria-label="Teal" title="Teal">
+        </div>
+      </div>
+      <label class="row" for="hideIdle">
+        <span><b>Hide when idle</b><small>Show Bindy for alerts and Quick ask.</small></span>
+        <input id="hideIdle" name="hideIdle" type="checkbox" role="switch">
+      </label>
+      <label class="row" for="animate">
+        <span><b>Animate paperclip</b><small id="motionHint"></small></span>
+        <input id="animate" name="animate" type="checkbox" role="switch">
+      </label>
+    </section>
+    <p id="error" role="alert" hidden></p>
+    <div class="row heading"><h1>Terminal hooks</h1><button id="refresh">Refresh</button></div>
+    <p id="connection" role="status"></p>
+    <section class="card" id="providers" aria-live="polite">
+      <article id="codex">
+        <div class="row"><b>Codex <span></span></b><span class="pill">Checking…</span></div>
+        <p></p><small></small>
+        <div class="actions" hidden><button data-hook="codex">Install</button><button data-hook="removeCodex">Remove</button></div>
+      </article>
+      <article id="claude">
+        <div class="row"><b>Claude Code <span></span></b><span class="pill">Checking…</span></div>
+        <p></p><small></small>
+        <div class="actions" hidden>
+          <button data-hook="claude">Install alerts</button><button data-hook="interactive">Enable replies</button><button data-hook="removeClaude">Remove</button>
+        </div>
+      </article>
+    </section>
+    <p id="hookResult" role="status"></p>
+    <footer><p>Only verified requests allow direct replies. Other alerts open in your terminal. <span id="privacy"></span></p><button id="done">Done</button></footer>
+  </main>
+  <script src="settings.js"></script>
+</body>
+</html>

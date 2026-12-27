@@ -1,0 +1,173 @@
+'use strict';
+// Exercise the actual Electron window, IPC, CLI hook scripts and private FIFO.
+// The global key registration and the model executable are local test doubles.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { spawnSync } = require('node:child_process');
+const { setTimeout: sleep } = require('node:timers/promises');
+
+if (!process.versions.electron) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bindy-resident-'));
+  try {
+    // Only the fixture and Node are on PATH, even if the user has installed CLIs.
+    fs.symlinkSync(process.execPath, path.join(dir, 'node'));
+    fs.writeFileSync(path.join(dir, 'codex'), `#!/usr/bin/env node
+      if (process.argv[2] === 'app-server') process.exit(0);
+      const fs = require('node:fs');
+      const env = process.env;
+      const prompt = fs.readFileSync(0, 'utf8');
+      const request = { prompt, args:process.argv.slice(2), internal:env.BINDY_INTERNAL, cwd:process.cwd() };
+      fs.appendFileSync(env.BINDY_HOME + '/sent', JSON.stringify(request) + '\\n');
+      const emit = event => console.log(JSON.stringify(event));
+      emit({type:'thread.started',thread_id:'6287f06e-214c-4c5c-9367-1ffece414edd'});
+      emit({type:'turn.started'});
+      emit({type:'item.completed',item:{type:'agent_message',text:'Fixture answer'}});
+      emit({type:'turn.completed'});
+    `, { mode: 0o755 });
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) if (key.startsWith('BINDY_')) delete env[key];
+    fs.writeFileSync(path.join(dir,'appearance.json'),JSON.stringify({theme:'auto',accent:'blue',animate:true,hideIdle:true}));
+    Object.assign(env, { HOME:dir, CODEX_HOME:dir+'/codex-home', CLAUDE_CONFIG_DIR:dir+'/claude-home', PATH:dir, BINDY_HOME:dir, BINDY_TEST_NODE:process.execPath });
+    const headless = process.platform === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY;
+    const args = headless ? ['--ozone-platform=headless','--disable-gpu','--screen-info={1280x800}'] : [];
+    const proc = spawnSync(require('electron'), [...args, '--user-data-dir=' + path.join(dir, 'data'), __filename], {
+      env, stdio: ['ignore','inherit','inherit'], timeout: 35000
+    });
+    if (proc.error) throw proc.error;
+    process.exitCode = proc.status ?? 1;
+  } finally { fs.rmSync(dir, {recursive:true,force:true}); }
+} else {
+  const { app, globalShortcut, dialog } = require('electron');
+  const dir = process.env.BINDY_HOME;
+  const log = path.join(dir,'sent');
+  const keys = new Map();
+  globalShortcut.register = (key, callback) => { keys.set(key, callback); return true; };
+  globalShortcut.unregister = key => keys.delete(key);
+  let folderPrompts = 0;
+  dialog.showOpenDialog = async () => { folderPrompts++; return { canceled:true }; };
+
+  function notify(provider, event) {
+    const result = spawnSync(process.env.BINDY_TEST_NODE, [path.resolve(__dirname, '../bin/notify.cjs'), provider], {
+      env: { BINDY_HOME:dir }, encoding:'utf8', timeout:4000,
+      input: JSON.stringify({cwd:'/tmp/orbit', session_id:'sample-session', ...event})
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, provider === 'codex' ? '{}\n' : '');
+  }
+
+  app.once('browser-window-created', (_, win) => {
+    // Keep scripted input separate from real desktop keyboard and mouse events.
+    // test:native exercises OS window focus with its own short-lived profile.
+    let visible=false, active=0, passive=0;
+    win.isVisible=()=>visible;
+    win.hide=()=>{visible=false;};
+    win.showInactive=()=>{visible=true; passive++;};
+    win.show=win.focus=()=>{visible=true; active++;};
+    win.webContents.setBackgroundThrottling(false);
+    const exec = s => win.webContents.executeJavaScript(s);
+    async function waitFor(expression) {
+      for (let i=0; i<80; i++) {
+        if (await exec(expression)) return;
+        await sleep(65);
+      }
+      throw Error('Timed out waiting for ' + expression + '. Window text: ' + await exec('document.body.innerText'));
+    }
+    const collapsed = "$('bubble').hidden && innerWidth===154";
+    const chat = "!$('chat').hidden && !$('bubble').hidden && $('notice').hidden && document.activeElement===$('prompt')";
+    const approval = {hook_event_name:'PermissionRequest',tool_name:'Bash',tool_input:{description:'Run the orbit tests'}};
+    async function expectNotice(kind, text) {
+      await waitFor("!$('notice').hidden && !$('bubble').hidden && $('notice').dataset.kind===" + JSON.stringify(kind));
+      assert((await exec("$('noticeText').textContent")).includes(text));
+      assert(!fs.existsSync(log), 'An alert should never start an AI request');
+    }
+    win.webContents.once('did-finish-load', async () => {
+      try {
+        const shortcut = keys.get('CommandOrControl+Shift+Space');
+        assert.equal(typeof shortcut, 'function');
+        await waitFor(collapsed);
+        assert.equal(passive,0,'no flash on hidden startup');
+        notify('codex', approval);
+        await expectNotice('approval','Run the orbit tests');
+        assert(visible && passive===1 && !active,'approval should appear without focus');
+        assert(await exec("!$('settings').hidden && $('route').textContent.includes('Terminal only')"));
+        await exec("$('dismiss').click()");
+        await waitFor(collapsed);
+        assert(!visible,'dismiss hides paperclip');
+        const question = {hook_event_name:'PreToolUse', tool_name:'functions.request_user_input_async',
+          tool_use_id:'fixture-call', tool_input:{questions:[{title:'Which frame?'}]}};
+        notify('codex', question);
+        await expectNotice('question','Which frame?');
+        assert(visible && !active,'question should appear without focus');
+        await exec("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+        await waitFor(collapsed);
+        assert(!visible);
+        // A new completion should not pop a deferred question back open.
+        notify('claude', {hook_event_name:'Stop', last_assistant_message:'All checks passed.'});
+        await expectNotice('done','All checks passed.');
+        assert(visible && !active);
+        await sleep(9650);
+        await waitFor(collapsed);
+        assert(!visible,'completion timed out and hid the paperclip');
+        assert.equal(await exec("$('count').textContent"),'1','deferred question retained');
+        win.webContents.send('open-alerts');
+        await waitFor("!$('alertList').hidden && $('alertRows').children.length===1");
+        await exec("$('alertRows').firstElementChild.click()");
+        await expectNotice('question','Which frame?');
+        // The FIFO may deliver a duplicate and two later Stop hooks from this
+        // same session. None proves that the structured question was answered.
+        await exec("window.updates = 0; window.bindy.notice(() => window.updates++); true");
+        notify('codex', {hook_event_name:'Stop', last_assistant_message:'Finished one step.'});
+        notify('codex', question);
+        notify('codex', {hook_event_name:'Stop', last_assistant_message:'More context?'});
+        await waitFor('window.updates===3');
+        await expectNotice('question','Which frame?');
+        assert.equal(await exec("$('count').textContent"), '2');
+        assert(await exec("document.activeElement!==$('prompt')"));
+        await exec("$('next').click()");
+        await expectNotice('question','More context?');
+        assert.equal(await exec("$('noticeType').textContent"), 'Possible question');
+        await exec("$('dismiss').click()");
+        await expectNotice('question','Which frame?');
+        shortcut();
+        await waitFor(chat);
+        assert(visible && active,'shortcut should focus Quick ask');
+        assert(await exec("$('detach').hidden && $('prompt').value===''"));
+        // Verify delivery independently of the UI so this check can't pass if an alert was dropped.
+        await exec("$('prompt').value='What is a parsec?'; $('prompt').setSelectionRange(4,9)");
+        notify('claude', approval);
+        await waitFor('window.updates===4');
+        assert(await exec(chat));
+        assert(await exec("!$('peek').hidden && $('peek').textContent.includes('Approval requested')"));
+        assert.deepEqual(await exec("[$('prompt').selectionStart,$('prompt').selectionEnd]"), [4,9]);
+        await exec("$('peek').click()");
+        await expectNotice('approval','Run the orbit tests');
+        await exec("$('separate').click()");
+        await waitFor(chat);
+        await exec("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+        await waitFor(collapsed);
+        shortcut();
+        await waitFor(chat);
+        assert.equal(await exec("$('prompt').value"),'What is a parsec?');
+        assert(!fs.existsSync(log));
+        await exec("$('send').click()");
+        await waitFor("$('status').textContent==='Done'");
+        assert.equal(folderPrompts, 0);
+        assert.equal(await exec("$('history').lastChild.textContent"), 'Fixture answer');
+        const calls = fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
+        assert.equal(calls.length, 1);
+        const [call] = calls;
+        assert.equal(call.prompt, 'What is a parsec?');
+        assert.equal(call.internal, '1');
+        assert.equal(call.cwd, fs.realpathSync(path.join(dir,'quick')));
+        assert(call.args.includes('--skip-git-repo-check'));
+        assert(call.args.includes('read-only'));
+        console.log('Resident integration passed.');
+        app.quit();
+      } catch (err) { console.error(err); app.exit(1); }
+    });
+  });
+  require('../src/main.cjs');
+}

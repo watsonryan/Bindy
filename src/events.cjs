@@ -1,0 +1,146 @@
+'use strict';
+const path = require('node:path');
+const { stripVTControlCharacters } = require('node:util');
+const { createHash } = require('node:crypto');
+const { terminals, origin, canTarget } = require('./terminal.cjs');
+const { safeText } = require('./decisions.cjs');
+
+const frameLimit = 512;
+const kinds = ['approval', 'question', 'done', 'watch'];
+const threadID = s => typeof s === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(s);
+const turnID = s => typeof s === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(s);
+function digest(fields, length) {
+  return createHash('sha256').update(JSON.stringify(fields)).digest('hex').slice(0, length);
+}
+// For duplicate previews only. Routing always uses the original live ticket.
+function callDigest(key, kind, id) {
+  return digest([key, kind, id], 12);
+}
+function clean(value, max) {
+  if (typeof value !== 'string') return '';
+  const s = stripVTControlCharacters(value).replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/g, ' ').trim().toWellFormed();
+  return s.length > max ? s.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '') + '…' : s;
+}
+// Fit the same number of characters from each question, checking actual
+// JSON/UTF-8 bytes. A long first title must not crowd out the second one.
+function preview(event, questions) {
+  if (!Array.isArray(questions)) return;
+  const titles = [];
+  for (const q of questions) {
+    if (!q || q.isSecret || q.is_secret || q.secret) continue;
+    const title = q.question || q.title;
+    if (!safeText(title,32768)) continue;
+    const text = clean(title,208);
+    if (text) titles.push(text);
+    if (titles.length === 5) break;
+  }
+  if (titles.length <= 1) {
+    event.text = titles[0] || '';
+    return;
+  }
+  const shown = titles.slice(0,4);
+  const format = size => shown.map((s,i)=> (i+1) + '. ' + clean(s,size)).join(' · ') +
+    (titles.length > shown.length ? ' · …' : '');
+  const fits = text => text.length <= 208 &&
+    Buffer.byteLength(JSON.stringify({...event,text})) + 1 <= frameLimit;
+  // Prefer useful questions over a long project basename.
+  if (!fits(format(14))) event.project = clean(event.project,8);
+  let lo = 0, hi = 208;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (fits(format(mid))) lo = mid;
+    else hi = mid - 1;
+  }
+  event.text = lo ? format(lo) : '';
+}
+function normalize(provider, e, env = process.env, time = Date.now()) {
+  if (!e || typeof e !== 'object' || env.BINDY_INTERNAL === '1') return null;
+  const app = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude Code' :
+    provider === 'api' ? clean(e.source, 22) || 'Agent' : null;
+  if (!app) return null;
+  const tool = clean(e.tool_name, 100);
+  const input = e.tool_input || {};
+  const questionTool = provider === 'codex' ? /(^|[.:/_])request_user_input(_async)?$/.test(tool) :
+    tool === 'AskUserQuestion';
+  let kind, text, guessed = false;
+  if (provider === 'api') {
+    if (e.kind === 'watch') return null;
+    kind = e.kind;
+    text = e.text;
+  } else switch (e.hook_event_name) {
+    case 'UserPromptSubmit':
+      if (provider !== 'codex') return null;
+      kind = 'watch'; // The prompt itself must never enter the FIFO.
+      break;
+    case 'PreToolUse': {
+      if (!questionTool) return null;
+      kind = 'question';
+      break;
+    }
+    case 'Elicitation':
+      if (provider !== 'claude') return null;
+      kind = 'question';
+      text = e.mode === 'url' || e.url ? '' : e.message;
+      break;
+    case 'PermissionRequest':
+      if (questionTool) return null;
+      kind = 'approval';
+      // Deliberately avoid transmitting raw commands, patches and tool arguments.
+      text = clean(input.description, 200) || (tool ? 'Review the ' + tool + ' request in your terminal.' : '');
+      break;
+    case 'Stop': {
+      const last = typeof e.last_assistant_message === 'string' ? e.last_assistant_message.trim() : '';
+      guessed = /[?？][\s"'’”)*_\x60]*$/.test(last);
+      kind = guessed ? 'question' : 'done';
+      text = guessed ? last.split(/\n+/).at(-1) : last;
+      break;
+    }
+    default: return null;
+  }
+  if (!kinds.includes(kind)) return null;
+  const project = clean(provider === 'api' ? e.project :
+    path.basename(typeof e.cwd === 'string' ? e.cwd : ''), 42);
+  const route = provider === 'api' ? { term:'' } : origin(env);
+  // Keep separate tabs distinct if a provider omits session_id. The fallback
+  // identifier is hashed only and cannot direct an application to a tab.
+  const id = typeof e.session_id === 'string' && e.session_id;
+  const tab = route.term && (route.target || env.TERM_SESSION_ID || env.GHOSTTY_SURFACE_ID || env.WEZTERM_PANE);
+  const key = digest([provider, app, id || (tab ? [project, tab] : project)], 10);
+  const hidden = env.BINDY_PRIVATE === '1';
+  if (hidden) delete route.target;
+  const event = { provider, app, kind, project:hidden ? '' : project, key, text:hidden ? '' : clean(text, 208),
+    guessed, time, ...route };
+  // PermissionRequest often omits a call ID. A turn ID can span several
+  // unrelated requests and would incorrectly collapse them into one.
+  const call = e.hook_event_name === 'Elicitation' ? e.elicitation_id : e.tool_use_id;
+  if (provider !== 'api' && typeof call === 'string' && call)
+    event.call = callDigest(key, kind, call);
+  if (!hidden && provider === 'codex' && threadID(id) && turnID(e.turn_id)) {
+    event.threadId = id;
+    event.turnId = e.turn_id;
+  }
+  if (provider !== 'api' && e.hook_event_name === 'PreToolUse') {
+    if (provider === 'codex' && tool.endsWith('request_user_input_async')) event.asyncQuestion = true;
+    if (!hidden) preview(event,input.questions);
+  }
+  return event;
+}
+function validate(x) {
+  if (!x || !kinds.includes(x.kind) || typeof x.key !== 'string' || !/^[a-f0-9]{10}$/.test(x.key)) return null;
+  const event = { app: clean(x.app,22) || 'Agent', kind:x.kind, project:clean(x.project,42), key:x.key,
+    guessed:x.guessed === true, text:clean(x.text,208),
+    term:typeof x.term === 'string' && Object.hasOwn(terminals,x.term) ? x.term : '' };
+  if (['codex', 'claude', 'api'].includes(x.provider)) event.provider = x.provider;
+  if (typeof x.call === 'string' && /^[a-f0-9]{12}$/.test(x.call)) event.call = x.call;
+  if (Number.isSafeInteger(x.time) && x.time > 0 && x.time <= 8640000000000000) event.time = x.time;
+  if (canTarget(x)) event.target = x.target;
+  if (event.provider === 'codex' && event.kind === 'question' && x.asyncQuestion === true)
+    event.asyncQuestion = true;
+  if (event.provider === 'codex' && x.app === 'Codex' && threadID(x.threadId) && turnID(x.turnId)) {
+    event.threadId = x.threadId;
+    event.turnId = x.turnId;
+  }
+  return event;
+}
+module.exports = { normalize, validate, terminals, callDigest, frameLimit };

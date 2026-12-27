@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Bindy · CLI companion</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside id="preview" hidden>
+    <div class="preview-bar">
+      <div><b>Bindy</b><span>Offline demo</span></div>
+      <div class="preview-options">
+        <select id="demoTheme" aria-label="Theme" title="Theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select>
+        <select id="demoAccent" aria-label="Accent and glasses" title="Accent and glasses"><option value="blue">Blue</option><option value="plum">Plum</option><option value="teal">Teal</option></select>
+        <button id="demoMotion" aria-pressed="true" title="Animate paperclip" aria-label="Animate paperclip">
+          <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 4v10M12 4v10"/><path d="M5 3l9 6-9 6z"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="preview-actions">
+      <button id="exampleQuestion">Question</button><button id="exampleApproval">Approval</button>
+      <button id="exampleDone">Finished</button><button id="blank">Quick ask</button>
+    </div>
+    <section class="terminal">
+      <div class="termHead"><i></i><i></i><i></i><span id="termName"></span><button id="replayDemo">Reset</button></div>
+      <div class="termTabs"><button id="tabA"></button><button id="tabB"></button></div>
+      <div id="transcript" role="log" aria-live="polite"></div>
+      <div class="termFoot"><span id="termState"></span><button id="otherClient">Answer in terminal</button></div>
+    </section>
+    <p class="demoHelp">These simulated Codex chats share one folder. Switch tabs while drafting a reply. Bindy keeps it tied to the original chat.</p>
+  </aside>
+  <main id="widget" data-mood="idle">
+    <section id="bubble" aria-label="Bindy chat">
+      <header>
+        <strong><svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M8 0h4l-.7 6 4-4 2.7 3-4.8 3.5L20 8v4l-6.7-.6 4.8 3.8-2.8 2.8-4-4.3.7 6.3H8l.7-6.3-4 4.3-2.8-2.8 4.8-3.8L0 12V8l6.7.5L2 5l2.7-3 4 4z"/></svg>Bindy</strong>
+        <div class="grip"></div>
+        <span id="connection" hidden role="status"></span>
+        <button id="inbox" hidden title="Review terminal alerts" aria-label="Review alerts">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15h14l-2-4V8a5 5 0 0 0-10 0v3zM9 18h2"/></svg><span id="count"></span>
+        </button>
+        <button id="settings" class="icon" hidden title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m10 2-.6 2.7-2.2 1.2-2.6-.8-2 3.5 2 1.9v3l-2 1.9 2 3.5 2.6-.8 2.2 1.2L10 22h4l.6-2.7 2.2-1.2 2.6.8 2-3.5-2-1.9v-3l2-1.9-2-3.5-2.6.8-2.2-1.2L14 2Z"/></svg>
+        </button>
+        <button id="reset" class="icon" title="New chat (⌘/Ctrl N)" aria-label="New chat"><svg viewBox="0 0 18 18"><path d="M9 3v12M3 9h12"/></svg></button>
+        <button id="min" class="icon" title="Collapse (Escape)" aria-label="Collapse"><svg viewBox="0 0 18 18"><path d="M3 13h12"/></svg></button>
+        <button id="quit" class="icon" title="Quit Bindy" aria-label="Quit"><svg viewBox="0 0 18 18"><path d="M4 4l10 10M14 4 4 14"/></svg></button>
+      </header>
+      <div class="contents">
+        <div id="warning" hidden role="status"></div>
+        <button id="deliveryWarning" hidden></button>
+        <section id="alertList" hidden aria-label="Terminal alerts">
+          <div class="notice-meta"><h1>Inbox</h1><button id="listChat">Quick ask ↗</button></div>
+          <div id="alertRows"></div>
+        </section>
+        <section id="notice" hidden role="status" aria-live="polite">
+          <div class="notice-meta">
+            <span id="noticeType"></span>
+            <span id="noticeWhere"></span>
+          </div>
+          <h1 id="noticeTitle"></h1>
+          <p id="noticeText"></p>
+          <div id="route"></div>
+          <div id="decisionArea" hidden></div>
+          <div id="terminalHelp" role="status"></div>
+          <details id="origin" hidden><summary>Original chat</summary><div id="originInfo"></div><button id="copyOrigin">Copy resume command</button></details>
+          <div class="notice-buttons">
+            <button id="dismiss">Dismiss</button>
+            <button id="next" hidden>Next</button>
+            <button id="terminal" hidden></button>
+            <button id="separate">Quick ask <kbd id="shortcut"></kbd></button>
+          </div>
+        </section>
+        <div id="chat">
+        <button id="peek" hidden></button>
+        <div class="context">
+          <button id="folder" title="Choose a trusted project"><svg viewBox="0 0 18 18"><path d="M1.5 5a1.5 1.5 0 0 1 1.5-1.5h4L9 6h6A1.5 1.5 0 0 1 16.5 7.5v6A1.5 1.5 0 0 1 15 15H3a1.5 1.5 0 0 1-1.5-1.5z"/></svg><span id="project">Attach project</span></button><button id="detach" title="Detach project and start a fresh chat" hidden>Detach</button>
+          <span id="status" role="status">Ready</span>
+        </div>
+        <section id="welcome">
+          <h1 id="greeting">It looks like you’re writing code.</h1>
+          <p id="hint">Would you like a second pair of eyes?</p>
+          <div id="suggestions">
+            <button id="tryReplay" hidden>Ask about replay</button>
+            <button id="sample" hidden>Try a failed test</button>
+            <button id="review">Review changes</button><button id="explain">Explain this repo</button>
+          </div>
+        </section>
+        <section id="log" hidden>
+          <div class="log-title"><label for="tail">Last output · editable</label><button id="discard">Remove</button></div>
+          <textarea id="tail" aria-label="Command output to include" spellcheck="false" maxlength="8000"></textarea>
+        </section>
+        <section id="conversation" hidden>
+          <div id="history" tabindex="0" aria-label="Conversation"></div>
+          <div class="answer-actions"><span id="session"></span><button id="copy">Copy reply</button></div>
+        </section>
+        <div id="error" role="alert" hidden></div>
+        <div class="composer">
+          <textarea id="prompt" aria-label="Your question" placeholder="Ask about your code…" maxlength="50000" rows="2" spellcheck="false" autocomplete="off"></textarea>
+          <div class="controls">
+            <label class="select"><select id="agent" aria-label="CLI"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+            <label class="select model" hidden><select id="model" aria-label="Model"><option value="">Default</option></select></label>
+            <label class="select mode"><select id="mode" aria-label="Permissions"><option value="read">Read only</option><option value="write">Edit once</option></select></label>
+            <button id="send" title="Send (Enter)"><span>Ask</span><svg viewBox="0 0 18 18"><path d="M3 9h12M9 3l6 6-6 6"/></svg></button>
+            <button id="stop" hidden>Stop ■</button>
+          </div>
+        </div>
+        </div>
+      </div>
+      <svg class="tail" viewBox="0 0 46 35" aria-hidden="true"><path fill="var(--ink)" d="M4 2Q11 21 44 34Q31 19 35 2Z"/><path fill="var(--paper)" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round" d="M2 1Q8 19 40 30Q29 17 33 1"/></svg>
+    </section>
+    <button id="buddy" aria-label="Toggle chat" title="Click to toggle chat · Drag to move">
+      <svg viewBox="0 0 160 156" role="img" aria-label="A silver paperclip with round glasses">
+        <defs>
+          <linearGradient id="steel" gradientUnits="userSpaceOnUse" x1="24" y1="25" x2="134" y2="110">
+            <stop stop-color="#8197b9"/><stop offset=".12" stop-color="#f8feff"/>
+            <stop offset=".19" stop-color="#a6b7d2"/><stop offset=".32" stop-color="#dee9ff"/>
+            <stop offset=".47" stop-color="#7485a6"/><stop offset=".58" stop-color="#f8fcff"/>
+            <stop offset=".69" stop-color="#93a7c6"/><stop offset=".9" stop-color="#f5fbff"/>
+            <stop offset="1" stop-color="#92a1c4"/>
+          </linearGradient>
+          <path id="wire" d="M111 104V42a32 32 0 0 0-64 0v76a24 24 0 0 0 48 0V48a16 16 0 0 0-32 0v56" fill="none"/>
+          <g id="lens">
+            <circle r="17" fill="var(--frames)" stroke="var(--ink)" stroke-width="2.6"/>
+            <circle r="12.8" fill="#fffef1" stroke="var(--action)" stroke-width="1.6"/>
+            <g id="iris" stroke="none">
+              <ellipse cx="-2" cy="-1.7" rx="5.6" ry="8.3" fill="#17192d"/>
+              <circle cx="-3.6" cy="-5.6" r="2.1" fill="white"/>
+            </g>
+            <path d="M-12 -9Q-8 -15 -2 -15" stroke="#b5e4ff" fill="none" stroke-width="1.8"/>
+          </g>
+        </defs>
+        <ellipse cx="72" cy="147" rx="43" ry="5.5" fill="#101334" opacity=".19"/>
+        <g stroke="var(--ink)" stroke-linejoin="round" stroke-linecap="round" stroke-width="3" fill="none">
+          <g id="body">
+            <g transform="rotate(13 79 80)">
+              <use href="#wire" stroke-width="12.6"/>
+              <use href="#wire" stroke="#61718c" stroke-width="8"/>
+              <use href="#wire" stroke="url(#steel)" stroke-width="6.6" transform="translate(-.35 -.65)"/>
+              <use href="#wire" stroke="white" stroke-opacity=".75" stroke-width="1.35" transform="translate(-1.4 -1.5)"/>
+            </g>
+            <g transform="rotate(-4 80 61)">
+              <path d="M41 59l13-4M109 57l9-2M75 59Q80 54 85 59" stroke-width="6.5"/>
+              <path d="M75 59Q80 54 85 59" stroke="var(--frames)" stroke-width="3"/>
+              <g id="eyes"><use href="#lens" x="60" y="60"/><use href="#lens" x="100" y="60"/></g>
+              <path id="smile" d="M72 82q7 10 15 0" stroke-width="3.6"/>
+              <path id="oops" d="M74 85q6-5 12-1" stroke-width="3.5"/>
+              <ellipse id="think" cx="81" cy="84" rx="3" ry="3.5" fill="var(--ink)"/>
+            </g>
+          </g>
+          <g id="ping" fill="#ffca40">
+            <path d="M134 33l3-19q2-5 8-1t-5 22z"/><circle cx="134" cy="42" r="3.8"/>
+          </g>
+          <g id="yay" fill="#ffdb58" stroke-width="2"><path d="M136 20q1 12 12 13-11 2-12 14-2-12-12-14 11-2 12-13ZM20 54q1 8 8 9-7 1-8 10-1-9-8-10 7-1 8-9Z"/></g>
+        </g>
+      </svg>
+    </button>
+  </main>
+  <script src="appearance.js"></script>
+  <script src="inbox.js"></script>
+  <script src="models.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

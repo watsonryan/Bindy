@@ -1,0 +1,131 @@
+# Bindy user guide
+
+Bindy runs on your desktop alongside your coding CLI. A terminal alert belongs to the session that raised it. **Quick ask** starts a separate conversation.
+
+[Try the demo](https://watsonryan.github.io/Bindy/) · [Installation](#install-or-upgrade) · [Multiple terminals](#working-with-multiple-terminals) · [Quick ask](#choose-a-quick-ask-model) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
+
+## Try the offline demo
+
+Open `ui/index.html` from a local checkout, or run `npm run preview` and open `dist/Bindy-Interactive.html`. The generated file works on its own. Draft an answer to **Orbit replay**, switch to **Build checks** in the simulated terminal, then send. Check which transcript changed. Try **Approval**, **Finished** and **Quick ask**. The demo uses scripted replies and runs no commands.
+
+## Install or upgrade
+
+Choose one installation and keep it in a stable location. Hooks point to a specific copy of Bindy. Quit the previous instance before upgrading. After moving the app or changing Node installations, run setup again and review the updated hook commands in the CLI.
+
+### Homebrew on macOS
+
+The beta cask targets Apple silicon Macs running macOS 13 or later. It uses an ad-hoc signature and lacks Apple notarization. If macOS blocks the app, keep [macOS security protections](https://support.apple.com/en-us/102445) enabled. You can run from reviewed source or wait for a notarized release.
+
+Once the custom tap publishes the beta, run
+
+```sh
+brew install --cask watsonryan/bindy/bindy
+bindyctl start
+```
+
+The cask supplies `bindyctl`. Install and sign in to the provider CLI you plan to use. To connect Codex, run `bindyctl setup install codex` and follow the [verification steps](#check-codex). For a later cask update, quit Bindy and run `brew upgrade --cask watsonryan/bindy/bindy`.
+
+### From source
+
+Use Node.js 22.12+ and npm on macOS or Linux. From the root of the checkout, install dependencies and start Bindy. Use `npm start` in place of the background command for foreground diagnostics.
+
+```sh
+npm ci
+npm run background
+```
+
+### Connect a terminal
+
+Open **Settings & hook status** from the glasses menu or click the gear. Under **Terminal hooks**, choose a provider and confirm the change.
+
+- **Codex** offers **Install** or **Reinstall**. Review the four commands in Codex after setup.
+- **Claude Code** offers **Install alerts** for notifications. **Enable replies** opts in to reviewing supported questions and Bash commands. A waiting hook can pause Claude Code for up to 55 seconds. **Use alerts only** turns replies back off.
+- **Remove** disconnects that provider’s hooks.
+
+You can also use the commands below. Setup changes the selected CLI’s user configuration. Bindy backs up existing files before changing them and preserves unrelated hook entries.
+
+| Goal | macOS package | Source checkout |
+| --- | --- | --- |
+| Install Codex hooks | `bindyctl setup install codex` | `npm run setup -- install codex` |
+| Claude Code alerts only | `bindyctl setup install claude` | `npm run setup -- install claude` |
+| Opt in to Claude Code review | `bindyctl setup install claude-interactive` | `npm run setup -- install claude-interactive` |
+| Inspect both configurations | `bindyctl setup status both` | `npm run setup -- status both` |
+| Test a passive notification | `bindyctl demo-alert question` | `npm run demo-alert -- question` |
+
+Restart the affected clients after setup. If you change Claude Code review mode from the command line, also restart Bindy. Installing `both` selects Codex plus **passive** Claude alerts, even if you previously enabled interactive Claude review. See [Claude Code setup](claude.md) for supported requests, versions and time limits.
+
+### Check Codex
+
+1. Start a fresh `codex` session in your project. Open `/hooks` and review the four commands pointing to this installation’s `bin/notify.cjs`. They cover `UserPromptSubmit`, `PreToolUse` for questions, `PermissionRequest` and `Stop`. Enable and trust only commands you recognize. Setup leaves trust decisions to you.
+2. Run `bindyctl doctor` from a second terminal in the project. For a source installation, run `npm run doctor` in the checkout, or run `node /path/to/Bindy/bin/doctor.cjs` from your project for a project-specific check. This checks the local Codex socket and hook registrations without joining a chat.
+3. In Plan mode, ask Codex to offer two choices using a structured question. Confirm the card shows the right session. The sample alert commands above also accept `approval` or `done`. These samples can never authorize an action.
+
+The header reports connection status. **Interactive** indicates an active Codex connection. **Alerts only** is normal before the first Codex attachment. **Review /hooks** means Codex needs a trust or configuration check. **Offline** means the local listener is unavailable. Check the actions on each card to see what that request supports.
+
+Codex replies need a terminal connected to the [shared app server](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md). An embedded server can still send notifications. If the socket is unavailable, check that the terminal and Bindy use the same account and `CODEX_HOME`. Inspect `codex app-server daemon --help`. On supported installations, `codex app-server daemon start` starts the shared service. Reopen Codex after starting it. A client launched with `--no-daemon` cannot join that server. Bindy leaves daemon management to you.
+
+## Working with multiple terminals
+
+| Control | What happens |
+| --- | --- |
+| Bell or **Review alerts** | Choose a session from the inbox. Check the project, label and short ID, especially for two terminals in the same folder. **Next** cycles through cards. Drafts stay with their pending requests. |
+| **Send reply** | Return your choice and, where supported, a note or custom answer. |
+| **Start new turn** | Send a new message to the verified idle Codex chat after a possible final question. Enter adds a line. Use the button to start the model turn. Another terminal message can arrive during this check. |
+| **Approve once**, **Deny** or **Cancel turn** | Check the exact command, directory, permissions and file changes. Expand a file to read its patch. A managed network approval can release multiple requests for the same destination. **Cancel turn** stops the turn when offered. |
+| **Allow for turn** | Grant the listed permissions for the rest of this Codex turn. Unsupported requests stay in the terminal. |
+| **Use terminal** | Release a waiting Claude Code hook without sending a decision. |
+| **Later** | Leave the request pending. With several cards, return to the inbox. Otherwise fold the bubble. The original request can still expire. |
+| **Original chat** or **Show** | Inspect a Codex thread ID or copy its resume command. On macOS, Bindy can ask iTerm2 to reveal a specific session when its ID is available. Other cases may bring the terminal app forward on a different tab. |
+| Escape, paperclip, **×** | Escape folds the bubble. Click the clip to toggle it, drag to move it, or click **×** to quit. |
+
+**Terminal only** means the card is a notification. Answer in the original CLI, then dismiss the card. A later completion does not resolve an unanswered structured question. When a completion pops up over the folded clip, it normally clears after **9.5 seconds**. Hovering over the card or selecting text keeps it open. Pending questions, approvals and delivery warnings do not use that timer.
+
+A resolved request may have been handled elsewhere. A finished turn does not prove a command succeeded. If delivery is uncertain, check the original terminal before trying again. Bindy keeps the warning in the inbox and does not automatically retry the decision.
+
+## Choose a Quick ask model
+
+1. Press **⌘⇧Space** on macOS or **Ctrl+Shift+Space** on Linux, or choose **Quick ask** from the glasses menu.
+2. Select a provider. Open **CLI default** to choose a model. Bindy gets the Codex list from your installed CLI. Use **Refresh models…** after switching accounts. Claude Code offers Sonnet, Opus and Haiku aliases. Availability depends on your CLI and account.
+3. Enter sends a prompt. Shift+Enter inserts a newline. Escape folds the bubble and keeps your draft. Press **+** to start a fresh chat.
+
+Bindy saves model choices per provider in `~/.bindy/models.json`. A selected model is passed with `--model` on each Quick ask turn. **CLI default** leaves the choice to the CLI. Resumed sessions can retain earlier settings. Changing models within a provider keeps the conversation. Switching provider or project starts a new chat. This does not change the original terminal’s model.
+
+Quick ask starts in `~/.bindy/quick`. Codex requests a read-only shell sandbox by default. Attach a trusted project and confirm **Edit once** to request workspace write access for a single turn. Claude Code uses restricted mode with Read, Glob and Grep. CLI extensions can have their own access. Stopping a turn cannot undo changes. A custom executable set with `BINDY_CLI=/absolute/path` reads a prompt on stdin and returns text on stdout. It runs with your account permissions after confirmation.
+
+## Settings and privacy
+
+- **Appearance.** Choose Auto, Light or Dark and a color for the controls and glasses. Auto follows the system. Turn off **Animate paperclip** for a still companion. Bindy also respects reduced motion.
+- **Hide when idle** is off by default. Turn it on in the glasses menu or Settings to hide the folded clip. Bring Bindy back with Quick ask, the menu or a new alert. This keeps the app running.
+- **Shortcut and login.** Record a new shortcut or enable **Open at login**. A failed registration keeps the previous working shortcut. Login uses a user LaunchAgent on macOS or an XDG autostart entry on Linux. Disable it before moving or deleting Bindy.
+- **Data.** The local notification pipe carries bounded previews and routing IDs. The prompt-submit hook omits the prompt. Interactive review can expose commands, paths, patches and questions on your desktop. A possible final Codex question triggers a read of the latest turn. Bindy holds the inbox and drafts in memory. There is no offline queue. Your CLI’s network, history and billing policies still apply.
+
+The default state directory is `~/.bindy`. If you set `BINDY_HOME`, keep it consistent across the app and terminals. Quit the running app before trying one of these source launch options.
+
+```sh
+BINDY_ALERTS_ONLY=1 npm run background
+BINDY_PRIVATE=1 npm run background
+BINDY_SHORTCUT=CommandOrControl+Shift+K npm run background
+```
+
+Alerts-only mode skips interactive attachment. Private mode also hides preview text, project names and full thread IDs. Quick ask still sends prompts you submit to your chosen CLI. Keep sensitive data out of screenshots and reports. See [Security and privacy](../SECURITY.md).
+
+Other local applications can send passive alerts through the source bridge.
+
+```sh
+printf '%s\n' '{"source":"Local agent","kind":"question","text":"Which dataset?","project":"demo","session_id":"run-1"}' | node bin/notify.cjs api
+```
+
+## Remove
+
+Disable **Open at login**, remove the hooks while Bindy is still installed, quit Bindy and restart affected CLIs. Use **Remove** in Settings or choose the command for your installation. Substitute `codex` or `claude` for `both` to remove just one integration.
+
+```sh
+bindyctl setup remove both
+bindyctl setup status both
+```
+
+For a source checkout, run `npm run setup -- remove both` and `npm run setup -- status both`. For the Homebrew package, finish with `brew uninstall --cask watsonryan/bindy/bindy`.
+
+Check for backups beside `$CODEX_HOME/hooks.json` or `$CLAUDE_CONFIG_DIR/settings.json`, normally under `~/.codex` and `~/.claude`. Hook removal leaves backups, local preferences and CLI history in place. Login entries normally live at `~/Library/LaunchAgents/app.bindy.desktop.plist` or `~/.config/autostart/bindy.desktop`.
+
+See the [verification report](../VERIFICATION.md) for test coverage and limitations.

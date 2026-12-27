@@ -1,0 +1,457 @@
+'use strict';
+// Model the daemon with a socket per watched thread. No CLI, profile, network,
+// or model is used. Both terminals deliberately share a project and RPC ids.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { setTimeout: sleep } = require('node:timers/promises');
+const { createLive } = require('../src/live.cjs');
+const { normalize } = require('../src/events.cjs');
+
+const A = '0199a213-81c0-7800-8aa1-bbab2a035a53';
+const B = '0199a213-81c0-7800-8aa1-bbab2a035a54';
+const cwd = '/work/mission';
+const watch = threadId => ({ app:'Codex', kind:'watch', threadId, turnId:'t1',
+  project:'mission', key:threadId === A ? 'aaaaaaaaaa' : 'bbbbbbbbbb', text:'', term:'' });
+const question = (threadId, id, itemId = 'q') => ({
+  id, method:'item/tool/requestUserInput', params:{ threadId, turnId:'t1', itemId,
+    isBlocking:true, questions:[{id:'x', header:'Frame', question:'Which frame?', isOther:true,
+      isSecret:false, options:[{label:'ICRF', description:'Inertial'}, {label:'ITRF', description:'Earth fixed'}]}] }
+});
+const approval = (threadId, id) => ({
+  id, method:'item/commandExecution/requestApproval', params:{threadId, turnId:'t1', itemId:'cmd',
+    startedAtMs:Date.now(), kind:'command', approvalId:null, command:'ctest -N', cwd,
+    reason:'List tests', availableDecisions:['accept','decline','cancel']}
+});
+const resolved = (threadId, requestId) => ({method:'serverRequest/resolved',params:{threadId,requestId}});
+const answer = {answers:[{id:'x', choice:0, text:''}]};
+const accept = {decision:'accept'};
+
+async function until(predicate, label) {
+  for (let i = 0; i < 250; ++i) {
+    const value = predicate();
+    if (value) return value;
+    await sleep(10);
+  }
+  assert.fail('Timed out waiting for ' + label);
+}
+
+function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 'cli', originator,
+  sessionId, resumeSource, pages, confirmMs, fallbackMs, earlyStart} = {}) {
+  const sockets = [], events = [], methods = [], turns = [], states = [];
+  const last = {id:'t1',status:'completed',items:[
+    {type:'agentMessage',text:'I need your preference.\nWhich step?',phase:'final_answer'}
+  ]};
+  function openCodex() {
+    const socket = new EventEmitter();
+    sockets.push(socket);
+    socket.readyState = 1;
+    socket.replies = [];
+    socket.receive = obj => socket.emit('message', JSON.stringify(obj));
+    socket.send = (json, callback) => {
+      const m = JSON.parse(json);
+      if (typeof callback === 'function') queueMicrotask(() => callback());
+      if (!m.method) { socket.replies.push(m); return; }
+      methods.push(m.method);
+      let result;
+      switch (m.method) {
+        case 'initialize':
+          result = {userAgent:'test', codexHome:'/mock', platformFamily:'unix',platformOs:'linux'};
+          break;
+        case 'thread/loaded/list':
+          result = pages ? pages[m.params.cursor || 'first'] : {data:loaded, nextCursor:null};
+          break;
+        case 'thread/read':
+        case 'thread/resume': {
+          const isResume = m.method === 'thread/resume';
+          const id = isResume && redirect ? B : m.params.threadId;
+          result = {thread:{id, source, originator, sessionId:sessionId || id, status:{type:follow?'idle':'active',activeFlags:[]},cwd,turns:[]}};
+          if (isResume && resumeSource) result.thread.source = resumeSource;
+          if (isResume) socket.thread = m.params.threadId;
+          break;
+        }
+        case 'thread/turns/list': result = {data:[last],nextCursor:null}; break;
+        case 'turn/start':
+          turns.push(m.params);
+          result = {turn:{id:'t2',status:'inProgress'}};
+          if (earlyStart) socket.receive({method:'turn/started',params:{threadId:m.params.threadId,turn:result.turn}});
+          break;
+        case 'thread/unsubscribe': result = {status:'unsubscribed'}; break;
+        default: return; // Notifications such as initialized have no response.
+      }
+      queueMicrotask(() => socket.receive({id:m.id, result}));
+    };
+    socket.close = () => {
+      if (socket.readyState === 3) return;
+      socket.readyState = 3;
+      socket.emit('close', 1000);
+    };
+    socket.terminate = socket.close;
+    process.nextTick(() => socket.emit('open'));
+    return socket;
+  }
+  const live = createLive({ openCodex, emit:e => events.push(e), onState:s => states.push(s), confirmMs, fallbackMs });
+  t.after(() => {
+    live.close();
+    for (const method of methods.filter(m => !(follow && m === 'turn/start')))
+      assert.doesNotMatch(method,/^(thread\/(start|fork|queue)|turn\/(start|steer))/, 'structured replies never start new work');
+  });
+  async function attach(id) {
+    live.hook(watch(id));
+    return until(() => sockets.find(s => s.thread === id), 'resume ' + id);
+  }
+  async function request(socket, m) {
+    const start = events.length;
+    socket.receive(m);
+    const kind = m.method.endsWith('requestUserInput') ? 'question' : 'approval';
+    const event = await until(() => events.slice(start).find(e => e.kind === kind && e.ticket), kind);
+    assert.equal(event.threadId, m.params.threadId);
+    return event.ticket;
+  }
+  const closed = ticket => events.some(e => e.kind === 'closed' && e.ticket === ticket);
+  return {live, attach, request, closed, sockets, events, methods, turns, last, states};
+}
+
+test('two chats share a numeric id, one also has the same string id, replies stay on the original socket', async t => {
+  const {live,attach,request} = fixture(t);
+  const a = await attach(A), b = await attach(B);
+  const askA = await request(a,question(A,17));
+  const approveB = await request(b,approval(B,17));
+  const denyA = await request(a,approval(A,'17'));
+  assert.equal(new Set([askA,approveB,denyA]).size,3);
+  assert.equal((await live.submit(denyA,{decision:'decline'})).ok,true);
+  assert.equal((await live.submit(approveB,accept)).ok,true);
+  const results = await Promise.all([live.submit(askA,answer),live.submit(askA,answer)]);
+  assert.equal(results.filter(r => r.ok).length,1);
+  assert.deepEqual(a.replies,[
+    {id:'17',result:{decision:'decline'}},
+    {id:17,result:{answers:{x:{answers:['ICRF']}}}}
+  ]);
+  assert.deepEqual(b.replies,[{id:17,result:{decision:'accept'}}]);
+});
+
+test('answering in the terminal removes the right ticket, preserving the other chat', async t => {
+  const {live,attach,request,closed} = fixture(t);
+  const a = await attach(A), b = await attach(B);
+  const first = await request(a,question(A,4)), second = await request(b,question(B,4));
+  a.receive(resolved(A,4));
+  await until(() => closed(first), 'terminal resolution');
+  assert(!closed(second));
+  assert.equal((await live.submit(first,answer)).ok,false);
+  assert.equal((await live.submit(second,answer)).ok,true);
+  assert.deepEqual(a.replies,[]);
+  assert.deepEqual(b.replies,[{id:4,result:{answers:{x:{answers:['ICRF']}}}}]);
+});
+
+test('completed turn, closed connection and unknown ticket cannot answer a stale approval', async t => {
+  const {live,attach,request,closed} = fixture(t);
+  const a = await attach(A), b = await attach(B);
+  const ended = await request(a,approval(A,9)), lost = await request(b,approval(B,9));
+  a.receive({method:'turn/completed',params:{threadId:A,turn:{id:'t1',status:'completed',items:[],error:null}}});
+  b.close();
+  await until(() => closed(ended) && closed(lost), 'pending approvals to close');
+  for (const ticket of [ended,lost,'not-a-valid-ticket'])
+    assert.equal((await live.submit(ticket,accept)).ok,false);
+  assert.deepEqual([...a.replies,...b.replies],[]);
+});
+
+test('a request for a different thread on the same connection cannot become actionable', async t => {
+  const {attach,events} = fixture(t);
+  const a = await attach(A);
+  a.receive(approval(B,33));
+  await sleep(25);
+  assert(!events.some(e => e.ticket && e.kind === 'approval'));
+  assert.deepEqual(a.replies,[]);
+});
+
+test('a mismatched resume result does not grant reply access to either thread', async t => {
+  const {attach,events} = fixture(t,{redirect:true});
+  const a = await attach(A);
+  if (a.readyState === 1) {
+    a.receive(question(A,1));
+    a.receive(approval(B,2));
+  }
+  await sleep(25);
+  assert(!events.some(e => e.ticket && ['question','approval'].includes(e.kind)));
+  assert.deepEqual(a.replies,[]);
+});
+
+test('an already resolved request is invalidated even if the terminal responds in the same tick', async t => {
+  const {live,attach,events,closed} = fixture(t);
+  const a = await attach(A);
+  a.receive(question(A,'fast'));
+  a.receive(resolved(A,'fast'));
+  await sleep(25);
+  for (const e of events.filter(e => e.kind === 'question' && e.ticket)) {
+    assert(closed(e.ticket));
+    assert.equal((await live.submit(e.ticket,answer)).ok,false);
+  }
+  assert.deepEqual(a.replies,[]);
+});
+
+test('unloaded sessions must not be reopened and passive notices do not dial Codex', async t => {
+  const {live,sockets,methods} = fixture(t,{loaded:[B]});
+  live.hook({app:'Claude Code', kind:'question', project:'mission',key:'bbbbbbbbbb',text:'Continue?'});
+  live.hook({app:'Codex', kind:'done', project:'mission',key:'aaaaaaaaaa',text:'Done'});
+  await sleep(25);
+  assert.equal(sockets.length,0);
+  live.hook(watch(A));
+  await until(() => methods.includes('thread/loaded/list'), 'loaded session check');
+  await sleep(25);
+  assert(!methods.includes('thread/resume'));
+  assert.deepEqual(sockets[0].replies,[]);
+});
+
+async function prose(t, options) {
+  const f = fixture(t,{follow:true,...options});
+  const a = await f.attach(A);
+  a.receive({method:'turn/completed',params:{threadId:A,turn:{id:'t1',status:'completed'}}});
+  f.live.hook({...watch(A),kind:'question',guessed:true,text:'Unverified hook text?'});
+  const notice = await until(()=>f.events.find(e=>e.ticket && e.action?.follow),'verified follow-up');
+  assert.equal(notice.action.questions[0].question,'Which step?');
+  return {...f, ticket:notice.ticket, data:{answers:[{id:'follow',choice:null,text:'Use 5 seconds.'}]}};
+}
+test('ordinary final question starts exactly one follow-up in the same idle thread', async t=>{
+  const {live,ticket,data,turns,closed} = await prose(t);
+  const results = await Promise.all([live.submit(ticket,data),live.submit(ticket,data)]);
+  assert.equal(results.filter(r=>r.ok).length,1);
+  assert(closed(ticket));
+  assert.deepEqual(turns,[{threadId:A,input:[{type:'text',text:'Use 5 seconds.',text_elements:[]}]}]);
+});
+test('newer messages between display and reply prevent a follow-up',async t=>{
+  const {live,ticket,data,turns,closed,last,events} = await prose(t);
+  last.id='newer';
+  assert.equal((await live.submit(ticket,data)).ok,false);
+  assert(closed(ticket));
+  assert(!events.at(-1).sent);
+  assert.deepEqual(turns,[]);
+});
+test('a changed patch or a completed item retires the original approval permanently',async t=>{
+  const {attach,request,live,events,closed} = fixture(t);
+  const a = await attach(A);
+  const params = {threadId:A,turnId:'t1',itemId:'file-x'};
+  a.receive({method:'item/started',params:{...params,item:{id:params.itemId,type:'fileChange',status:'inProgress',
+    changes:[{path:'test.py',kind:{type:'update'},diff:'-old\n+new'}]}}});
+  const m = {id:18,method:'item/fileChange/requestApproval',params};
+  const ticket = await request(a,m);
+  assert(events.at(-1).action.accept);
+  a.receive({method:'item/fileChange/patchUpdated',params:{...params,changes:[]}});
+  a.receive(m);
+  assert(closed(ticket));
+  assert.equal((await live.submit(ticket,accept)).ok,false);
+  assert.equal(events.filter(e=>e.kind==='approval').length,1);
+  const cmd = await request(a,approval(A,19));
+  a.receive({method:'item/completed',params:{threadId:A,turnId:'t1',item:{id:'cmd'}}});
+  assert(closed(cmd));
+  assert.equal((await live.submit(cmd,accept)).ok,false);
+  assert.deepEqual(a.replies,[]);
+});
+test('app-server reporting vscode source accepts the known TUI originator',async t=>{
+  const f=fixture(t,{source:'vscode',originator:'codex-tui'});
+  const a=await f.attach(A);
+  const ticket=await f.request(a,question(A,91));
+  assert((await f.live.submit(ticket,answer)).ok);
+});
+test('mismatched session or unrelated IDE originator never joins a thread',async t=>{
+  for (const config of [{source:'vscode',originator:'unknown'},{sessionId:B}]) {
+    const f=fixture(t,config);
+    f.live.hook(watch(A));
+    await until(()=>f.sockets[0]?.readyState===3,'session rejection');
+    assert(!f.methods.includes('thread/resume'));
+  }
+});
+
+test('a late turn start or completed item cannot revive stale controls or retire a newer one', async t => {
+  const {live,attach,request,events,closed} = fixture(t);
+  const a = await attach(A);
+  a.receive({method:'item/completed',params:{threadId:A,turnId:'t1',item:{id:'finished'}}});
+  a.receive(question(A,90,'finished'));
+  assert(!events.some(e => e.ticket));
+  a.receive({method:'turn/started',params:{threadId:A,turn:{id:'t2'}}});
+  const q = question(A,91);
+  q.params.turnId = 't2';
+  const ticket = await request(a,q);
+  a.receive({method:'turn/started',params:{threadId:A,turn:{id:'t1'}}});
+  assert(!closed(ticket));
+  assert((await live.submit(ticket,answer)).ok);
+});
+
+test('fallback suppresses only the matching tool while retaining other terminal-only alerts', async t => {
+  const {live,events,sockets} = fixture(t,{fallbackMs:25});
+  const env = { TERM_PROGRAM:'iTerm.app', ITERM_SESSION_ID:'w1t1p0:' + A };
+  const base = { session_id:A, turn_id:'t1', cwd };
+  const hint = id => normalize('codex', {...base,hook_event_name:'PreToolUse',tool_name:'request_user_input',
+    tool_use_id:id,tool_input:{questions:[{question:id+'?'}]}},env);
+  live.hook(normalize('codex',{...base,hook_event_name:'UserPromptSubmit'},env));
+  const socket = await until(()=>sockets.find(s=>s.thread===A),'ready');
+  live.hook(hint('one'));
+  socket.receive(question(A,17,'one'));
+  live.hook(hint('two'));
+  live.hook(hint(undefined));
+  await sleep(80);
+  assert.equal(events[0].call, hint('one').call);
+  assert.equal(events[0].target, env.ITERM_SESSION_ID);
+  assert.equal(events[0].provider, 'codex');
+  assert.ok(Number.isSafeInteger(events[0].time));
+  assert.deepEqual(events.filter(e=>!e.ticket).map(e=>e.call),[hint('two').call,undefined]);
+});
+
+test('superseding a turn or shutting down cancels both passive and prose timers', async t => {
+  const {live,events,attach} = fixture(t,{fallbackMs:35});
+  await attach(A);
+  live.hook({...watch(A),kind:'approval'});
+  live.hook({...watch(A),kind:'question',guessed:true});
+  live.hook({...watch(A),turnId:'t2'});
+  await sleep(120);
+  live.hook({...watch(A),turnId:'t2',kind:'approval'});
+  live.close();
+  await sleep(70);
+  assert.deepEqual(events,[]);
+});
+
+test('independent receipts distinguish resolution, missing confirmation and disconnect without retries', async t => {
+  const {live,attach,request,events} = fixture(t,{confirmMs:40});
+  const a = await attach(A);
+  const first = await request(a,question(A,1));
+  const second = await request(a,question(A,2,'other'));
+  for (const ticket of [first,second]) assert((await live.submit(ticket,answer)).ok);
+  a.receive(resolved(A,1));
+  await sleep(90);
+  const third = await request(a,approval(A,3));
+  assert((await live.submit(third,accept)).ok);
+  a.close();
+  assert.deepEqual(events.filter(e=>e.kind==='closed').map(e=>[e.ticket,e.receipt,e.sent]),
+    [[first,'resolved',true],[second,'uncertain',true],[third,'uncertain',true]]);
+  assert.equal((await live.submit(second,answer)).ok,false);
+  assert.deepEqual(a.replies.map(r=>r.id),[1,2,3]);
+});
+
+test('a changed final message with identical last line blocks a follow-up', async t=>{
+  const {live,ticket,last,data,turns} = await prose(t);
+  last.items[0].text = 'Different context.\nWhich step?';
+  assert.equal((await live.submit(ticket,data)).ok,false);
+  assert.deepEqual(turns,[]);
+});
+
+test('early turn-start notification does not lose an acknowledged follow-up receipt', async t=>{
+  const {live,ticket,data,events} = await prose(t,{earlyStart:true});
+  assert((await live.submit(ticket,data)).ok);
+  assert.deepEqual(events.filter(e=>e.kind==='closed').map(e=>e.receipt),['submitted']);
+});
+
+test('status counts only verified threads and never includes socket errors or paths', async t=>{
+  const states=[],events=[];
+  const live = createLive({ openCodex:()=>{throw Error('sensitive path')}, emit:e=>events.push(e),
+    onState:state=>states.push(state) });
+  t.after(()=>live.close());
+  live.hook({...watch(A),kind:'approval'});
+  assert.equal(events.length,1);
+  assert.equal(states.at(-1)?.active,0);
+  assert.ok(states.at(-1).detail);
+  assert.doesNotMatch(JSON.stringify(states),/sensitive/);
+  const f = fixture(t);
+  const a = await f.attach(A);
+  const b = await f.attach(B);
+  assert.equal(f.states.at(-1).active,2);
+  a.close();
+  assert.equal(f.states.at(-1).active,1);
+  b.close();
+  assert.equal(f.states.at(-1).active,0);
+});
+
+test('loaded-list pagination and conflicting resume origin are checked independently', async t=>{
+  const f = fixture(t,{pages:{first:{data:[B],nextCursor:'second'},second:{data:[A]}}});
+  f.live.hook(watch(A));
+  await sleep(35);
+  assert.equal(f.sockets[0].thread,A);
+  const g = fixture(t,{resumeSource:'vscode',originator:'other-ide'});
+  g.live.hook(watch(A));
+  await sleep(35);
+  assert.equal(g.sockets[0].readyState,3);
+  assert.equal(g.states.at(-1).active,0);
+});
+
+test('unverified watch hints cannot retire pending decisions before a live turn transition', async t=>{
+  const {live,attach,request,closed,events} = fixture(t);
+  const a = await attach(A);
+  const ticket = await request(a,question(A,12));
+  live.hook({...watch(A),turnId:'t2',term:'Apple_Terminal'});
+  assert(!closed(ticket));
+  a.receive({method:'turn/started',params:{threadId:A,turn:{id:'t2'}}});
+  assert(closed(ticket));
+  assert(!(await live.submit(ticket,answer)).ok);
+  const q = question(A,13);
+  q.params.turnId = 't2';
+  await request(a,q);
+  assert.equal(events.at(-1).term,'Apple_Terminal');
+});
+
+test('a Stop arriving before completion still gets the verified final question once', async t=>{
+  const f = fixture(t,{follow:true});
+  const a = await f.attach(A);
+  const stop = {...watch(A),kind:'question',guessed:true};
+  f.live.hook(stop);
+  a.receive({method:'turn/completed',params:{threadId:A,turn:{id:'t1',status:'completed'}}});
+  const q = await until(()=>f.events.find(e=>e.action?.follow),'final question');
+  assert((await f.live.submit(q.ticket,{answers:[{id:'follow',text:'Next step'}]})).ok);
+  f.live.hook(stop);
+  await sleep(140);
+  assert.equal(f.events.filter(e=>e.action?.follow).length,1);
+});
+
+test('asynchronous write failure retires only the attempted request', async t=>{
+  const {live,attach,request,events,closed} = fixture(t);
+  const a = await attach(A);
+  const failed = await request(a,question(A,41));
+  const other = await request(a,approval(A,42));
+  a.send = (_,cb)=>queueMicrotask(()=>cb(Error('private details')));
+  await live.submit(failed,answer);
+  assert(closed(failed));
+  assert.equal(events.at(-1).receipt,'uncertain');
+  assert.doesNotMatch(events.at(-1).reason,/private/);
+  assert(!closed(other));
+  assert(!(await live.submit(failed,answer)).ok);
+});
+
+test('async agent questions and their hook coalesce by call and turn even on immediate completion', async t=>{
+  const {live,events,sockets} = fixture(t);
+  const base = {session_id:A,turn_id:'t1',cwd};
+  live.hook(normalize('codex',{...base,hook_event_name:'UserPromptSubmit'},{}));
+  const a = await until(()=>sockets.find(s=>s.thread===A),'verified attach');
+  const questions=[{title:'Which frame?',options:['ICRF','ITRF']},{title:'Which date?'}];
+  const hook = id => live.hook(normalize('codex',{...base,hook_event_name:'PreToolUse',
+    tool_name:'request_user_input_async',tool_use_id:id,tool_input:{questions}},{}));
+  const message = (id,qs=questions) => ({method:'item/completed',params:{threadId:A,turnId:'t1',
+    item:{id,type:'agentMessage',delivery:'async',phase:'final_answer',questions:qs,text:'private raw'}}});
+  hook('first');
+  assert.equal(events.length,1);
+  a.receive(message('first'));
+  a.receive(message('second'));
+  hook('second');
+  assert.equal(events.length,2);
+  a.receive(message('third'));
+  a.receive(message('third'));
+  a.receive(message('sensitive',[{title:'Your password?'}]));
+  a.receive({...message('other'),params:{...message('other').params,threadId:B}});
+  hook('fourth');
+  a.receive({method:'turn/completed',params:{threadId:A,turn:{id:'t1'}}});
+  assert.equal(new Set(events.map(e=>e.call)).size,4);
+  assert.equal(events.length,4);
+  for (const e of events) {
+    assert.equal(e.text,'1. Which frame? · 2. Which date?');
+    assert(!e.ticket && !e.action && e.asyncQuestion);
+  }
+});
+
+test('a final async message cannot become a prose follow-up ticket', async t=>{
+  const f=fixture(t,{follow:true});
+  const a=await f.attach(A);
+  f.last.items=[{type:'agentMessage',id:'q',phase:'final_answer',delivery:'async',
+    text:'Continue?',questions:[{title:'Continue?'}]}];
+  a.receive({method:'turn/completed',params:{threadId:A,turn:{id:'t1',status:'completed'}}});
+  f.live.hook({...watch(A),kind:'question',guessed:true,text:'Continue?'});
+  const event=await until(()=>f.events[0],'terminal preview');
+  assert(event.asyncQuestion && !event.ticket && !event.action);
+  assert.equal(event.text,'Continue?');
+  assert.deepEqual(f.turns,[]);
+});

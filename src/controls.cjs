@@ -1,0 +1,182 @@
+'use strict';
+const { BrowserWindow, ipcMain, Menu, Tray, dialog, nativeImage, nativeTheme, app } = require('electron');
+const { pathToFileURL } = require('node:url');
+const path = require('node:path');
+const { main:setup } = require('../bin/setup.cjs');
+const { getStatus } = require('./status.cjs');
+const { getLogin, setLogin } = require('./login.cjs');
+const { DEFAULT } = require('./shortcut.cjs');
+
+// Two round glasses. Render at the menu's native scale with an alpha mask
+// so the Mac can choose the appropriate tint for the current wallpaper.
+function glasses(mac) {
+  const scale = mac ? 2 : 1, width = 22*scale, height = 18*scale;
+  const pixels = Buffer.alloc(width*height*4);
+  for (let i = 0; i < width*height; i++) {
+    let covered = 0;
+    for (let a=0; a<4; ++a) for (let b=0; b<4; ++b) {
+      const x = Math.abs(((i%width)+(a+0.5)/4)/scale-11);
+      const y = (Math.floor(i/width)+(b+0.5)/4)/scale-9;
+      const d = Math.hypot(x-5,y);
+      if ((d<=4.63 && d>=2.95) || (x<1.8 && Math.abs(y+0.6)<0.85) ||
+          (x>=9 && x<10.8 && Math.abs(y+1.6)<0.92)) covered++;
+    }
+    const alpha = covered/16;
+    if (!mac) {
+      pixels[i*4] = 255*alpha; pixels[i*4+1] = 143*alpha; pixels[i*4+2] = 90*alpha;
+    }
+    pixels[i*4+3] = Math.round(255*alpha);
+  }
+  const image = nativeImage.createFromBitmap(pixels,{width,height,scaleFactor:scale});
+  if (mac) image.setTemplateImage(true);
+  return image;
+}
+
+function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, appearance, onAppearance, refreshClaude, onCodexStatus }) {
+  const mac = process.platform === 'darwin';
+  const file = path.join(__dirname,'../ui/settings.html');
+  let panel, tray, count = 0, probe, connection=initialConnection;
+  const seen = { codex:null, claude:null };
+  function send(channel,data) {
+    if (panel && !panel.isDestroyed()) panel.webContents.send(channel,data);
+  }
+  function status() {
+    let login = false, loginError = '';
+    try { login = getLogin(); } catch(e) { loginError = e.message; }
+    return { mac, login, loginError, canManageHooks:true, appearance:appearance.get(), registered:keys.registered, shortcut:keys.shortcut,
+      override:!!process.env.BINDY_SHORTCUT, standard:DEFAULT, online, connection, seen:{...seen},
+      private:process.env.BINDY_PRIVATE === '1' };
+  }
+  function openSettings() {
+    if (panel && !panel.isDestroyed()) {
+      panel.show(); panel.focus();
+      return;
+    }
+    const {theme} = appearance.get();
+    panel = new BrowserWindow({
+      title:'Bindy Settings', width:500, height:790, minWidth:430, minHeight:440,
+      maximizable:false, fullscreenable:false, show:false, autoHideMenuBar:true,
+      backgroundColor:(theme==='dark' || (theme==='auto' && nativeTheme.shouldUseDarkColors)) ? '#1b1e2b' : '#fff9e7',
+      webPreferences:{ preload:path.join(__dirname,'settings-preload.cjs'), sandbox:true,
+        nodeIntegration:false,contextIsolation:true,partition:'bindy',spellcheck:false }
+    });
+    panel.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    panel.webContents.on('will-navigate', e=>e.preventDefault());
+    panel.once('ready-to-show',()=>{ panel?.show(); panel?.focus(); });
+    panel.once('closed',()=>{ panel = null; });
+    panel.loadFile(file);
+  }
+  function menu() {
+    if (!tray) return;
+    tray.setToolTip(count ? 'Bindy · ' + count + ' pending' : 'Bindy');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label:{interactive:'Interactive',alerts:'Notifications only',offline:'Alerts offline'}[connection.state], enabled:false },
+      ...(connection.needsReview ? [{label:'Review Codex hooks…', click:openSettings}] : []),
+      { label:'Quick ask', click:quickAsk },
+      { label:count ? 'Review alerts ('+count+')' : 'No pending alerts', enabled:!!count, click:onAlerts },
+      { type:'separator' },
+      { label:'Hide when idle', type:'checkbox', checked:appearance.get().hideIdle, click:item=>{
+        try { saveAppearance({...appearance.get(),hideIdle:item.checked}); }
+        catch(e) { menu(); dialog.showErrorBox('Could not save Bindy settings',e.message); }
+      } },
+      { label:'Settings & hook status…', click:openSettings },
+      { label:'Quit Bindy', click:()=>app.quit() }
+    ]));
+  }
+  try {
+    tray = new Tray(glasses(mac));
+    menu();
+  } catch (e) {
+    console.warn('Menu icon unavailable. Open Settings from the paperclip.',e.message);
+  }
+  function saveAppearance(next) {
+    appearance.set(next);
+    const value=appearance.get();
+    onAppearance(value);
+    send('appearance-updated',value);
+    menu();
+    return value;
+  }
+  let changingHooks = false;
+  async function changeHooks(request) {
+    const choices = {
+      codex:['install','codex'], removeCodex:['remove','codex'],
+      claude:['install','claude'], interactive:['install','claude-interactive'], removeClaude:['remove','claude']
+    };
+    if (typeof request!=='string' || !Object.hasOwn(choices,request)) throw Error('Unknown hook action.');
+    if (changingHooks) throw Error('Finish the current change first.');
+    changingHooks = true;
+    try {
+      const [action,target]=choices[request];
+      const cli=target==='codex'?'Codex':'Claude Code';
+      const install=action==='install';
+      const mode=request==='interactive'?'Interactive review can pause supported questions and Bash requests for up to 55 seconds. You can answer or decide in Bindy. ':
+        request==='claude'?'This sets Claude Code to notifications only. ':'';
+      const choice=await dialog.showMessageBox(panel,{
+        type:'question', message:(install?'Set up':'Remove')+' Bindy hooks for '+cli+'?',
+        detail:mode+'Bindy will update your '+cli+' user settings and back up an existing file. Trust and approval policies stay unchanged.',
+        buttons:['Cancel',install?'Set up':'Remove'],defaultId:0,cancelId:0
+      });
+      if (choice.response!==1) return '';
+      setup([action,target]);
+      const reviewing=target==='codex' ? false : await refreshClaude();
+      if (request==='interactive' && !reviewing)
+        return 'Hooks saved. Review is unavailable. Check privacy mode and restart Bindy and Claude Code.';
+      return 'Restart '+cli+(install?' and review Bindy in /hooks.':' to unload the hooks.');
+    } finally { changingHooks=false; }
+  }
+  const handlers = {
+    hooks:changeHooks,
+    state:status,
+    appearance:saveAppearance,
+    providers:() => {
+      if (!probe) probe=getStatus().then(info=>{
+        onCodexStatus(info.codex);
+        return info;
+      }).finally(()=>{ probe=null; });
+      return probe;
+    },
+    shortcut:next => {
+      keys.change(next);
+      const state=status();
+      onKey({registered:state.registered, shortcut:state.shortcut});
+      return state;
+    },
+    login:enabled => {
+      if (typeof enabled !== 'boolean') throw Error('Expected a login preference.');
+      setLogin(enabled);
+      return status();
+    },
+    close:()=>panel.close()
+  };
+  for (const [key,fn] of Object.entries(handlers)) {
+    ipcMain.handle('preferences-'+key, async (event,value) => {
+      if (!panel || event.sender!==panel.webContents || event.senderFrame!==panel.webContents.mainFrame ||
+          event.senderFrame.url!==pathToFileURL(file).href) throw Error('Unknown window.');
+      try { return {value:await fn(value)}; } catch (err) { return {error:err.message}; }
+    });
+  }
+  return {
+    openSettings, hasTray:!!tray,
+    connection(next) {
+      const changed=connection.state!==next.state || connection.needsReview!==next.needsReview;
+      connection=next;
+      send('connection',next);
+      if (changed) menu();
+    },
+    setCount(n) {
+      if (Number.isInteger(n) && n>=0 && n<=1024 && n!==count) { count=n; menu(); }
+    },
+    observed(event) {
+      if (event.kind==='watch') return;
+      if (event.provider !== 'codex' && event.provider !== 'claude') return;
+      seen[event.provider] = { kind:event.kind, time:Date.now() };
+      send('observed',{...seen});
+    },
+    dispose() {
+      tray?.destroy();
+      for (const name of Object.keys(handlers)) ipcMain.removeHandler('preferences-'+name);
+    }
+  };
+}
+module.exports = { controls };

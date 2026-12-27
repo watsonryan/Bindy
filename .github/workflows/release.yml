@@ -1,0 +1,57 @@
+name: Release a tagged beta
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      BINDY_ARCH: arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          architecture: arm64
+          cache: npm
+      - run: node -e "if ('v'+require('./package.json').version !== process.env.GITHUB_REF_NAME) process.exit(1)"
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build:mac
+      - run: npm run test:mac
+      - run: node scripts/cask.cjs > dist/bindy.rb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: |
+            dist/Bindy-*-mac-arm64.zip
+            dist/Bindy-*-mac-arm64.zip.sha256
+            dist/Bindy-Interactive.html
+            dist/bindy.rb
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+      - name: Publish the verified archive and matching cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c Bindy-*-mac-arm64.zip.sha256
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "Bindy $GITHUB_REF_NAME" --notes "Apple silicon beta for macOS 13+. Ad-hoc signature only, no Apple notarization. See the README for setup and source instructions." \
+            Bindy-*-mac-arm64.zip Bindy-*-mac-arm64.zip.sha256 Bindy-Interactive.html bindy.rb

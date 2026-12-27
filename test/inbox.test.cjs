@@ -1,0 +1,137 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { Inbox } = require('../ui/inbox.js');
+
+function event(kind, time, extra = {}) {
+  return { app: 'Codex', key: '4352fab123', project: 'orbit', kind, time, text: kind, ...extra };
+}
+
+test('Stop and tentative questions cannot answer or displace decisions in the same session', () => {
+  const inbox = new Inbox();
+  const question = event('question', 10, { text: 'Which frame?' });
+  const approval = event('approval', 20);
+  const done = event('done', 30);
+  const guess = event('question', 40, { guessed: true, text: 'Should I continue?' });
+  for (const n of [question, approval, done]) inbox.add(n);
+  assert.deepEqual(inbox.items, [approval, question, done]);
+  inbox.add(guess);
+  assert.deepEqual(inbox.items, [approval, question, guess]);
+  inbox.dismiss(approval);
+  assert.equal(inbox.items[0], question);
+});
+
+test('delayed questions survive, stale Stop events and repeated hooks do not come back', () => {
+  const inbox = new Inbox();
+  const done = event('done', 50);
+  const pending = event('question', 10, { call: 'aa11bb22cc33', route: 'local-route' });
+  inbox.add(done);
+  assert.equal(inbox.add(pending), true);
+  assert.equal(inbox.add({ ...pending, time: 20 }), false);
+  assert.equal(inbox.add(event('question', 40, { guessed: true })), false);
+  assert.equal(inbox.items[0], pending);
+  assert.equal(inbox.items[1], done);
+  inbox.dismiss(pending);
+  inbox.dismiss(done);
+  assert.equal(inbox.add({ ...pending, time: 80 }), false);
+  assert.equal(inbox.add(event('done', 49)), false);
+  assert.deepEqual(inbox.items, []);
+});
+
+test('redacted messages and requests from different sessions remain distinct by call and source', () => {
+  const inbox = new Inbox();
+  const privateQuestion = { text: '', project: '', call: 'aa11bb22cc33' };
+  const a = event('question', 10, privateQuestion);
+  const b = { ...a, call: 'ff22aa44bb88', time: 20 };
+  const c = { ...a, key: '9309ae5a08', time: 30 };
+  const d = { ...a, app: 'Claude Code', time: 40 };
+  for (const n of [a, b, d, c]) inbox.add(n);
+  assert.deepEqual(inbox.items, [d, c, b, a]);
+});
+
+test('legacy alerts without call or time coalesce identical prompts but retain separate questions', () => {
+  const inbox = new Inbox();
+  const a = event('question', undefined, { text: 'Which frame?' });
+  const b = { ...a, text: 'Which epoch?' };
+  inbox.add(a);
+  inbox.add(b);
+  assert.equal(inbox.add({ ...a }), false);
+  assert.deepEqual(inbox.items, [b, a]);
+  inbox.dismiss(a);
+  assert.equal(inbox.add({ ...a }), true);
+});
+
+test('the same question echoed by Stop is shown once, whichever hook arrives first', () => {
+  const pending = event('question', 10, { text: 'Which frame?' });
+  const echo = { ...pending, guessed: true, time: 20 };
+  for (const sequence of [[pending, echo], [echo, pending]]) {
+    const inbox = new Inbox();
+    for (const n of sequence) inbox.add(n);
+    assert.deepEqual(inbox.items, [pending]);
+  }
+});
+
+test('replaying the same timestamped approval after dismiss is distinct from a new request', () => {
+  const inbox = new Inbox();
+  const approval = event('approval', 10);
+  inbox.add(approval);
+  inbox.dismiss(approval);
+  assert.equal(inbox.add({ ...approval }), false);
+  assert.equal(inbox.add({ ...approval, time: 30 }), true);
+});
+
+test('a completion flood cannot evict pending decisions or bypass the twelve-alert bound', () => {
+  const inbox = new Inbox();
+  const pending = event('approval', 1);
+  inbox.add(pending);
+  for (let i = 2; i <= 29; i++) inbox.add(event('done', i, { key: String(i) }));
+  assert.equal(inbox.items.length, 12);
+  assert.equal(inbox.items[0], pending);
+  assert.equal(inbox.items.at(-1).time, 19);
+  for (let i = 30; i <= 41; i++) inbox.add(event('question', i, { key: String(i) }));
+  assert.equal(inbox.add(event('done', 42)), false);
+  assert.equal(inbox.items.length, 12);
+  assert.ok(inbox.items.every(e => e.kind === 'question'));
+});
+
+test('live tickets coalesce only with verified passive echoes, in either order', () => {
+  const pending = event('question', 10, { call:'a', turnId:'t1' });
+  const live = { ...pending, ticket:'first' };
+  for (const pair of [[pending, live], [live, pending]]) {
+    const inbox = new Inbox();
+    for (const n of pair) inbox.add(n);
+    assert.deepEqual(inbox.items, [live]);
+    assert.equal(inbox.add({ ...live, time:15 }), false);
+    assert(inbox.add({ ...live, ticket:'second', time:20 }));
+    assert(inbox.add({ ...pending, turnId:'t2' }));
+    assert(inbox.add({ ...pending, call:undefined, time:30 }));
+    assert.equal(inbox.items.length, 4);
+    assert(inbox.items.slice(0,2).every(n => n.ticket));
+  }
+});
+
+test('uncertain deliveries survive other tickets, completions and delayed updates', () => {
+  const inbox = new Inbox();
+  const a = event('approval', 1, { ticket:'a', route:'route-a', call:'call-a' });
+  const b = event('approval', 2, { ticket:'b', key:'other' });
+  inbox.add(a);
+  inbox.add(b);
+  inbox.add({ kind:'closed', ticket:'a', receipt:'uncertain', reason:'No confirmation', sent:true, time:3 });
+  for (let i = 4; i <= 40; i++) inbox.add(event('done', i, { key:String(i) }));
+  const receipt = inbox.items.find(n => n.uncertain);
+  assert.equal(receipt.route, a.route);
+  assert.equal(receipt.key, a.key);
+  assert.equal(receipt.ticket, undefined);
+  assert(inbox.items.includes(b));
+  assert.equal(inbox.add(a), false);
+  assert.equal(inbox.add({...a,ticket:undefined}), false);
+  inbox.dismiss(receipt);
+  assert(!inbox.items.includes(receipt));
+});
+
+test('a close racing ahead of a request prevents a stale action', () => {
+  const inbox = new Inbox();
+  inbox.add({ kind:'closed', ticket:'t', receipt:'resolved', sent:false, time:10 });
+  assert.equal(inbox.add(event('approval', 1, { ticket:'t' })), false);
+  assert.deepEqual(inbox.items, []);
+});

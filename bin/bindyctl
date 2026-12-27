@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+file=$0
+while [ -L "$file" ]; do
+  dest=$(/usr/bin/readlink "$file")
+  case "$dest" in
+    /*) file=$dest ;;
+    *) file=$(/usr/bin/dirname "$file")/$dest ;;
+  esac
+done
+here=$(CDPATH= cd -P -- "$(/usr/bin/dirname "$file")" && pwd)
+case "${1:-help}" in
+  setup|doctor|demo-alert) tool=$1; shift; exec "$here/bindy-node" "$here/$tool.cjs" "$@" ;;
+  start) exec /usr/bin/open "$here/../../../.." ;;
+  *) printf '%s\n' 'bindyctl start' 'bindyctl setup install|status|remove codex|claude|claude-interactive|both' 'bindyctl doctor' 'bindyctl demo-alert question|approval|done' ;;
+esac

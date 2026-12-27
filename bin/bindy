@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+'use strict';
+
+const { spawn } = require('node:child_process');
+const { constants } = require('node:os');
+const path = require('node:path');
+const { stripVTControlCharacters } = require('node:util');
+
+const args = process.argv.slice(2);
+if (args[0] === '--') args.shift();
+
+function openBindy(failure) {
+  const env = { ...process.env, BINDY_REPO: process.cwd() };
+  delete env.BINDY_FAILURE;
+  if (failure) env.BINDY_FAILURE = '1';
+
+  function report(error) {
+    console.error('Bindy could not start. Run npm install in the Bindy folder.\n' + error.message);
+    if (!failure) process.exitCode = 1;
+  }
+
+  try {
+    const app = spawn(require('electron'), [path.resolve(__dirname, '..')], {
+      env, detached: true, stdio: ['pipe', 'ignore', 'ignore']
+    });
+    app.once('error', report);
+    app.stdin.once('error', report);
+    app.stdin.end(failure ? JSON.stringify(failure) + '\n' : '');
+    app.unref();
+  } catch (error) {
+    report(error);
+  }
+}
+
+function watch(command, argv) {
+  const child = spawn(command, argv, { stdio: ['inherit', 'pipe', 'pipe'] });
+  let interrupted = false;
+  function interrupt() {
+    interrupted = true;
+    child.kill('SIGINT');
+  }
+  process.on('SIGINT', interrupt);
+
+  // Keep a little extra until we can strip color codes across chunk boundaries.
+  let recent = Buffer.alloc(0);
+  function remember(chunk) {
+    recent = Buffer.concat([recent, chunk]).subarray(-8192);
+  }
+  child.stdout.on('data', remember).pipe(process.stdout, { end: false });
+  child.stderr.on('data', remember).pipe(process.stderr, { end: false });
+
+  child.once('error', error => {
+    console.error('bindy: ' + error.message);
+    process.exitCode = error.code === 'ENOENT' ? 127 : 126;
+  });
+  child.once('close', (code, signal) => {
+    process.off('SIGINT', interrupt);
+    if (process.exitCode) return;
+    process.exitCode = signal ? 128 + constants.signals[signal] : code;
+    if (!code || interrupted || code === 130) return;
+    const clean = Buffer.from(stripVTControlCharacters(recent.toString())).subarray(-4096);
+    let start = 0;
+    while ((clean[start] & 0xc0) === 0x80) start++; // Skip a split UTF-8 character.
+    openBindy({ command: path.basename(command), code, tail: clean.toString('utf8', start) });
+  });
+}
+
+if (args.length) watch(args[0], args.slice(1));
+else openBindy();

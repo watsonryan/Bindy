@@ -1,0 +1,6 @@
+#!/bin/sh
+# The macOS bundle provides the same runtime for setup and passive hooks.
+set -eu
+here=$(CDPATH= cd -P -- "$(/usr/bin/dirname "$0")" && pwd)
+export ELECTRON_RUN_AS_NODE=1
+exec "$here/../../../MacOS/Bindy" "$@"

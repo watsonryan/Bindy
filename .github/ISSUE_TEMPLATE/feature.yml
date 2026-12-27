@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest a change to the desktop app, setup or demo.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This request is public. Use fictional examples and leave out private project details, credentials and transcripts.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the workflow and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What would help?
+      description: Describe the behavior you would like to see.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Platform or CLI
+      description: Include this if the idea depends on a specific platform or integration.

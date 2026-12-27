@@ -1,0 +1,20 @@
+{
+  "session_id": "claude-private-session",
+  "cwd": "/fixture/private/orbit",
+  "transcript_path": "/fixture/private/never-read.jsonl",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_use_id": "toolu_private_1",
+  "tool_input": {
+    "questions": [{
+      "question": "Which orbit should I plot?",
+      "header": "Orbit",
+      "options": [
+        { "label": "A", "description": "Private option A" },
+        { "label": "B", "description": "Private option B" }
+      ],
+      "multiSelect": false
+    }]
+  }
+}

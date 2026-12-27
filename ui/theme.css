@@ -1,0 +1,37 @@
+/* Shared by the paperclip, Settings and the single-file demo. Auto follows
+   OS changes without polling, even when the app stays open overnight. */
+:root {
+  color-scheme:light dark;
+  --paper:light-dark(#fff8da,#222638);
+  --ink:light-dark(#191a2e,#f6f5fe);
+  --muted:light-dark(#585968,#bdc2d9);
+  --edge:light-dark(#191a2e,#8390b5);
+  --shadow:light-dark(#191a2e,#0c0f1e);
+  --line:light-dark(#d8d1b0,#454b65);
+  --border:light-dark(#aba68c,#5b6380);
+  --card:light-dark(#fffdf5,#2c3046);
+  --input:light-dark(#fffef8,#181c2d);
+  --subtle:light-dark(#efe7bf,#34394f);
+  --success:light-dark(#17734b,#8be3be);
+  --danger:light-dark(#98351e,#ffb9a3);
+  --danger-bg:light-dark(#ffe2d3,#542e30);
+  --gold:light-dark(#765219,#ffda8f);
+  --gold-bg:light-dark(#ffe18a,#51432d);
+  --accent:light-dark(#284ccf,#aec2ff);
+  --action:#2c55e2;
+  --frames:#4268fe;
+  --selected:color-mix(in srgb,var(--accent) 12%,var(--card));
+}
+:root[data-theme="light"] { color-scheme:light }
+:root[data-theme="dark"] { color-scheme:dark }
+:root[data-accent="plum"] {
+  --accent:light-dark(#76329a,#dab8ff);
+  --action:#803aa8;
+  --frames:#b06adb;
+}
+:root[data-accent="teal"] {
+  --accent:light-dark(#006e65,#74e2d4);
+  --action:#00766a;
+  --frames:#21bbad;
+}
+::selection { background:var(--action); color:white }

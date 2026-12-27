@@ -1,0 +1,34 @@
+name: Bug report
+description: Tell us what happened and how to reproduce it.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Use invented examples. Leave out credentials, session IDs, project paths, prompts, transcripts, screenshots of real sessions and configuration files.
+        For a possible security problem, follow [SECURITY.md](https://github.com/watsonryan/Bindy/blob/main/SECURITY.md).
+  - type: input
+    id: environment
+    attributes:
+      label: Bindy version, install method and operating system
+      placeholder: "0.4 beta, source checkout, macOS on Apple silicon"
+    validations:
+      required: true
+  - type: input
+    id: cli
+    attributes:
+      label: CLI and terminal
+      description: Include versions and whether you enabled interactive replies, if relevant.
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Can you reproduce it in the scripted demo or with a sample alert?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect and what happened instead?
+      description: Include any visible status label or short, redacted error message.
+    validations:
+      required: true

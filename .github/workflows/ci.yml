@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  macos:
+    name: macOS checks and Apple silicon package
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      BINDY_ARCH: arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          architecture: arm64
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build:mac
+      - run: npm run test:mac
+      - name: Verify archive checksum
+        working-directory: dist
+        run: shasum -a 256 -c Bindy-*-mac-arm64.zip.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Bindy-mac-arm64
+          path: |
+            dist/Bindy-*-mac-arm64.zip
+            dist/Bindy-*-mac-arm64.zip.sha256
+          if-no-files-found: error
+          compression-level: 0

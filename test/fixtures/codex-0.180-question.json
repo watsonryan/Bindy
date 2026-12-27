@@ -1,0 +1,16 @@
+{
+  "session_id": "codex-private-session",
+  "turn_id": "codex-private-turn",
+  "cwd": "/fixture/private/orbit",
+  "transcript_path": "/fixture/private/never-read.jsonl",
+  "model": "fixture",
+  "permission_mode": "plan",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "message_user.request_user_input_async",
+  "tool_use_id": "call_private_1",
+  "tool_input": {
+    "questions": [
+      { "title": "Which orbit should I plot?", "options": ["Private option"] }
+    ]
+  }
+}
