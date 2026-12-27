@@ -21,7 +21,7 @@
   <p id="error" role="alert" hidden></p>
   <main>
     <div id="general" role="tabpanel" aria-labelledby="generalTab">
-      <h1>Preferences</h1>
+      <h1>Shortcuts</h1>
       <section class="card">
         <div class="row">
           <div><b>Quick ask</b><small id="keyhelp">Click the shortcut to change it.</small></div>
@@ -35,9 +35,20 @@
           <div><b>Session dashboard</b><small id="dashboardHelp"></small></div>
           <div class="keys"><button class="record" id="dashboardRecord" aria-label="Change dashboard shortcut"></button><button id="dashboardOff" aria-label="Disable dashboard shortcut">Off</button><button class="reset" id="dashboardReset" aria-label="Reset dashboard shortcut" title="Restore default shortcut">↺</button></div>
         </div>
+      </section>
+      <h1 class="heading">Startup &amp; updates</h1>
+      <section class="card">
         <label class="row" for="login">
           <span><b>Open at login</b><small>Start the paperclip when you sign in.</small></span>
           <input id="login" type="checkbox" role="switch">
+        </label>
+        <div class="row" id="versionRow">
+          <div><b id="versionLabel">Bindy</b><small id="updateStatus" role="status"></small></div>
+          <button id="updateCheck">Check for updates</button>
+        </div>
+        <label class="row" for="automaticUpdates">
+          <span><b id="automaticLabel">Check automatically</b><small id="automaticInfo">Check GitHub daily. No session data is sent.</small></span>
+          <input id="automaticUpdates" type="checkbox" role="switch">
         </label>
       </section>
       <h1 class="heading">Appearance</h1>
@@ -57,6 +68,21 @@
             <input type="radio" name="accent" value="plum" aria-label="Plum" title="Plum">
             <input type="radio" name="accent" value="teal" aria-label="Teal" title="Teal">
           </div>
+        </div>
+        <div class="row" id="personality">
+          <div class="row">
+            <b id="personalityLabel">Personality</b>
+            <div class="themes" role="radiogroup" aria-labelledby="personalityLabel" aria-describedby="personalityHint">
+              <label><input type="radio" name="personality" value="professional">Professional</label>
+              <label><input type="radio" name="personality" value="friendly">Friendly</label>
+              <label><input type="radio" name="personality" value="chaotic">Chaotic</label>
+            </div>
+          </div>
+          <div class="row">
+            <small id="personalityHint" aria-live="polite"></small>
+            <button id="personalityPreview" aria-label="Preview paperclip reaction" aria-describedby="motionHint" disabled>Preview</button>
+          </div>
+          <small id="personalityStatus" role="status"></small>
         </div>
         <label class="row" for="hideIdle">
           <span><b>Hide when idle</b><small>Show Bindy for alerts and Quick ask.</small></span>
@@ -81,6 +107,11 @@
         <div id="welcomeStep" role="status">
           <b id="welcomeTitle">Checking your setup…</b>
           <p id="welcomeHint"></p>
+        </div>
+        <div class="welcomeOptions">
+          <label><input id="welcomeLogin" type="checkbox"> Open at login</label>
+          <label><input id="welcomeIdle" type="checkbox"> Hide when idle</label>
+          <button id="welcomeKeys">Shortcuts</button>
         </div>
       </section>
       <button id="pausedSetup" hidden></button>
@@ -119,7 +150,18 @@
       <p id="connection" role="status"></p>
     </div>
     <div id="notifications" role="tabpanel" aria-labelledby="notificationsTab" hidden>
-      <div class="row">
+      <h1>Diagnostics</h1>
+      <section class="card">
+        <div class="row">
+          <span><b>Try a reply</b><small id="testQuestionResult" role="status">Test the paperclip locally. No agent receives your reply.</small></span>
+          <button id="testQuestion" aria-describedby="testQuestionResult">Ask test question</button>
+        </div>
+        <div class="row">
+          <small id="alertConnection"></small>
+          <button id="checkSetup">Check setup</button>
+        </div>
+      </section>
+      <div class="row heading">
         <h1>Pop-ups</h1>
         <span class="pill" id="quietStatus" role="status"></span>
       </div>
@@ -180,7 +222,7 @@
       <p class="hint" id="historyHint"></p>
       <div class="card" id="empty">
         <b>No notifications yet</b>
-        <small>Questions, approvals and finished turns will appear here.</small>
+        <small>Ask a test question to check the pop-up. If a real alert is missing, check setup.</small>
       </div>
       <ol class="card" id="history" aria-label="Notification history" hidden></ol>
     </div>

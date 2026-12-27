@@ -6,13 +6,30 @@ const { createHash } = require('node:crypto');
 const root = path.resolve(__dirname,'..');
 const read = file => fs.readFileSync(path.join(root,'ui',file),'utf8');
 const hash = data => "'sha256-"+createHash('sha256').update(data).digest('base64')+"'";
-const scripts = [...read('index.html').matchAll(/<script src="([a-z-]+\.js)"><\/script>/g)].map(m=>m[1]);
-const style = read('theme.css') + '\n' + read('style.css');
+const scripts=[],styles=[];
+// Keep the same order and CSP as the app. Embed just the WOFF2 variant of
+// each font so the downloaded demo works without any neighboring files.
 let html = read('index.html')
-  .replace("script-src 'self'",'script-src '+scripts.map(name=>hash(read(name))).join(' '))
-  .replace("style-src 'self'",'style-src '+hash(style))
-  .replace(/<link rel="stylesheet" href="theme.css">\s*<link rel="stylesheet" href="style.css">/,()=>'<style>'+style+'</style>');
-for (const file of scripts) html = html.replace('<script src="'+file+'"></script>',()=>'<script>'+read(file)+'</script>');
+  .replace('<!-- bundled math -->','<script src="../node_modules/katex/dist/katex.min.js"></script>')
+  .replace(/<script src="([^"]+)"><\/script>/g,(_,file)=>{
+    const code=read(file).replace(/<\/script/gi,'<\\/script');
+    scripts.push(hash(code));
+    return '<script>'+code+'</script>';
+  })
+  .replace(/<link rel="stylesheet" href="([^"]+)">/g,(_,file)=>{
+    let css=read(file);
+    if (file.endsWith('/katex.min.css')) {
+      css='/* '+read('../node_modules/katex/LICENSE')+' */\n'+css.replace(/src:url\((fonts\/[\w-]+\.woff2)\)[^;}]+/g,(_,font)=>{
+        const data=fs.readFileSync(path.join(root,'ui',path.dirname(file),font),'base64');
+        return 'src:url(data:font/woff2;base64,'+data+') format("woff2")';
+      });
+    }
+    styles.push(hash(css));
+    return '<style>'+css+'</style>';
+  });
+html=html.replace("script-src 'self'",'script-src '+scripts.join(' '))
+  .replace("style-src 'self'",'style-src '+styles.join(' '))
+  .replace("font-src 'self'",'font-src data:');
 fs.mkdirSync(path.join(root,'dist'),{recursive:true});
 fs.writeFileSync(path.join(root,'dist/Bindy-Interactive.html'),html);
 console.log('Offline demo saved to dist/Bindy-Interactive.html');

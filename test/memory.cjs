@@ -28,7 +28,9 @@ if (!process.versions.electron) {
         theme:'auto',accent:'blue',animate:true,hideIdle:true
       }),{mode:0o600});
       const headless=process.platform==='linux'?['--ozone-platform=headless','--screen-info={1280x800}']:[];
-      const child=spawnSync(from('electron'),[...headless,'--user-data-dir='+path.join(dir,'profile'),
+      const binary=from('electron');
+      env.BINDY_BENCH_LAUNCH=String(Date.now());
+      const child=spawnSync(binary,[...headless,'--user-data-dir='+path.join(dir,'profile'),
         __filename,root,process.execPath],{env,cwd:dir,encoding:'utf8',timeout:60000});
       if (child.error) throw child.error;
       assert.equal(child.status,0,child.stderr);
@@ -117,6 +119,8 @@ if (!process.versions.electron) {
   }
   require(path.join(root,'src/main.cjs'));
   app.whenReady().then(async()=>{
+    await until(()=>fs.existsSync(path.join(dir,'listener.pid')));
+    result.launchToListenerMs=Date.now()-Number(process.env.BINDY_BENCH_LAUNCH);
     await sleep(3000);
     assert.equal(fs.readFileSync(path.join(dir,'listener.pid'),'utf8'),String(process.pid));
     assert(!panel?.isVisible());
@@ -124,7 +128,8 @@ if (!process.versions.electron) {
     await show('first');
     await sleep(500);
     sample('open',false);
-    await panel.webContents.executeJavaScript("$('dismiss').click()");
+    // Retain one terminal-only alert. A closed renderer must not drop it.
+    await panel.webContents.executeJavaScript("$('min').click()");
     await until(()=>!panel?.isVisible());
     await sleep(16500);
     const cpu=()=>new Map(app.getAppMetrics().map(r=>[r.pid,r.cpu.cumulativeCPUUsage]));
@@ -135,6 +140,7 @@ if (!process.versions.electron) {
     result.idleCPUPercent=Number.isFinite(seconds) ? +(seconds*100000/(performance.now()-started)).toFixed(2) : null;
     sample('idle');
     await show('second');
+    assert.equal(await panel.webContents.executeJavaScript('notices.length'),2);
     fs.writeFileSync(path.join(dir,'result.json'),JSON.stringify(result));
     app.quit();
   }).catch(fail);

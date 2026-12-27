@@ -17,7 +17,15 @@ node scripts/cask.cjs > ../homebrew-bindy/Casks/bindy.rb
 
 Review and commit the generated cask in the tap. Run `node scripts/publish.mjs` for local checks. With GitHub CLI authenticated to the maintainer account and able to publish workflows, `node scripts/publish.mjs --publish` creates missing public repositories, pushes main and the tag, and creates a prerelease. It verifies the uploaded archive digest before pushing the tap. It requests an Actions deployment for Pages. Check CI and Demo in GitHub Actions, then verify the URL and test the tap from a clean account.
 
-The default build uses an ad-hoc signature. To sign and notarize, set `BINDY_SIGN_IDENTITY` to a Developer ID Application identity and `BINDY_NOTARY_PROFILE` to the name of your local notarytool keychain profile before building. Verify with macOS on a clean machine. Update the beta caveats before publishing a notarized release.
+### Signed macOS updates
+
+The default build uses an ad-hoc signature and publishes no update feed. To enable native updates, set `BINDY_SIGN_IDENTITY` to a Developer ID Application identity and `BINDY_NOTARY_PROFILE` to the name of your local notarytool keychain profile before running the build above. Keep the signing identity consistent across releases. Signing alone leaves native updates off.
+
+After signature and staple verification the build writes `dist/updates/<ZIP SHA-256>/Bindy-mac-arm64.json`. The directory ties the feed to one exact archive. Ignore leftover feeds from earlier builds. **test:mac** reads the app’s update flag, validates the notarization ticket for enabled builds and checks the feed version, architecture-specific URL, size, date and checksum. Test the signed app on a clean Mac and verify an update from the previous signed build before announcing availability.
+
+Generate the cask and run the local checks above against that same ZIP. The local publisher chooses the signing notes, includes the matching JSON by its basename, and checks the uploaded feed digest before pushing the tap. The generated cask recommends Homebrew upgrades for tap installs. The helper targets Apple silicon. An Intel build uses `Bindy-mac-x64.json` and needs separate distribution.
+
+The tag workflow below builds an ad-hoc release. Coordinate the local publish so the signed release is created first. If an existing release has a different archive or feed, stop and use a new version.
 
 ## GitHub Actions build
 

@@ -48,6 +48,12 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
   } finally {fs.rmSync(dir,{recursive:true,force:true,maxRetries:4});}
 } else {
   const {app,globalShortcut,dialog,Menu,clipboard}=require('electron');
+  let updateChecks=0;
+  global.fetch=async url=>{
+    assert.equal(url,'https://api.github.com/repos/watsonryan/Bindy/releases?per_page=20');
+    updateChecks++;
+    return {ok:true,json:async()=>[{tag_name:'v99.0.0'}]};
+  };
   let copied;
   clipboard.writeText=value=>{copied=value;};
   const build=Menu.buildFromTemplate;
@@ -70,6 +76,15 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     return true;
   };
   globalShortcut.unregister=key=>bindings.delete(key);
+  // Exercise the registered actions without accessing the screen, another
+  // application's selection, or an actual Codex terminal.
+  const handoffs=[];
+  let captured={cancelled:true},returned=0;
+  require('../src/capture.cjs').captureScreenshot=async()=>captured;
+  require('../src/capture.cjs').selectedText=async()=>({text:'Selected example'});
+  require('../src/return-focus.cjs').previousApp=async()=>async()=>{returned++;};
+  const dashboard=require('../src/dashboard.cjs'),create=dashboard.createDashboard;
+  dashboard.createDashboard=options=>({...create(options),compose:request=>handoffs.push(request)});
   require('../src/sounds.cjs').play=async (kind,volume)=>{ previews.push({kind,volume}); return true; };
   let main, settingsLoaded=false, visible=false;
   const until=async(fn,label)=>{
@@ -109,6 +124,16 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
         await main("$('settings').click()");
         await until(()=>js("$('welcome').hidden && !$('general').hidden && !$('refresh').disabled"),'gear opens general settings');
         await checkShortcuts(js);
+        assert(await js("$('versionLabel').textContent.includes(state.updates.version) && !$('automaticUpdates').checked"));
+        await js("$('automaticUpdates').click()");
+        await until(()=>js("state.updates.automatic"),'opt in to updates');
+        await js("$('automaticUpdates').click()");
+        await until(()=>js("!state.updates.automatic"),'disable update checks');
+        assert.equal(updateChecks,0,'no background access before opt-in timer');
+        await js("$('updateCheck').click()");
+        await until(()=>js("$('updateCheck').textContent==='View release' && $('updateStatus').textContent.includes('99.0.0')"),'manual update');
+        assert.equal(updateChecks,1);
+        await checkPersonality(win,js);
         for(const [key,value] of [['theme','dark'],['accent','teal'],['theme','light'],['accent','plum'],['theme','auto'],['accent','blue']]) {
           await js('document.querySelector("input[name='+key+'][value='+value+']").click()');
           await until(()=>main("document.documentElement.dataset."+key+"==='"+value+"'"),key+' '+value);
@@ -117,6 +142,7 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
         }
         await js("$('animate').click()");
         await until(()=>js("state.appearance.animate===false"),'still mode');
+        assert(await js("$('personalityPreview').disabled"),'animation off prevents previews');
         assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.BINDY_HOME,'appearance.json'))).animate,false);
         await until(()=>visible,'paperclip visible');
         await js("$('hideIdle').click()");
@@ -182,8 +208,59 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
       } catch(e){ console.error(e.message); app.exit(1); }
     });
   });
+  async function checkPersonality(win,js) {
+    const selected='document.querySelector("input[name=personality]:checked").value';
+    const file=path.join(process.env.BINDY_HOME,'appearance.json');
+    assert.equal(await js(selected),'friendly');
+    assert.equal(await main('document.documentElement.dataset.personality'),'friendly');
+    if (process.env.BINDY_TEST_CAPTURE) {
+      await pause(120);
+      const destination=process.env.BINDY_TEST_CAPTURE.replace(/\.png$/i,'')+'-personality.png';
+      fs.writeFileSync(destination,(await win.webContents.capturePage()).toPNG());
+    }
+    const descriptions=new Set();
+    for (const mode of ['professional','chaotic','friendly']) {
+      await js('document.querySelector("input[name=personality][value='+mode+']").click()');
+      await until(()=>main("document.documentElement.dataset.personality==='"+mode+"'"),'personality '+mode);
+      await until(()=>js("!$('animate').disabled"),'appearance saved');
+      assert.equal(await js(selected),mode);
+      descriptions.add(await js("$('personalityHint').textContent"));
+      assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).personality,mode);
+    }
+    assert.equal(descriptions.size,3);
+    assert(!descriptions.has(''));
+    const reduced=await js("matchMedia('(prefers-reduced-motion: reduce)').matches");
+    assert.equal(await js("$('personalityPreview').disabled"),reduced);
+    if (!reduced) {
+      const before=fs.readFileSync(file,'utf8');
+      await js("$('personalityPreview').onclick()");
+      assert.equal(await js("$('personalityStatus').textContent"),'');
+      assert.equal(fs.readFileSync(file,'utf8'),before,'preview never saves a preference');
+    }
+    console.log('Personality defaults, selection, persistence and preview controls passed.');
+  }
   async function checkShortcuts(js) {
     assert(item('Sessions…') && item('Jump to latest request'));
+    assert(bindings.has('CommandOrControl+Alt+B'));
+    await bindings.get('CommandOrControl+Alt+B')();
+    await until(()=>main('review.active'),'review shortcut');
+    await main("$('reviewExit').click()");
+    await until(()=>returned===1,'restore previous app on review exit');
+    assert(await js("$('reviewRecord').offsetHeight>0"));
+    assert.equal(await js("!$('captureRow').hidden && !$('selectionRow').hidden"),process.platform==='darwin');
+    if(process.platform==='darwin'){
+      assert(bindings.has('CommandOrControl+Shift+S') && bindings.has('CommandOrControl+Alt+4'));
+      await bindings.get('CommandOrControl+Alt+4')();
+      assert.deepEqual(handoffs,[],'cancelling leaves the composer closed');
+      captured={sources:[{png:Buffer.from('fixture')}]};
+      await bindings.get('CommandOrControl+Alt+4')();
+      await bindings.get('CommandOrControl+Shift+S')();
+      assert.deepEqual(handoffs,[captured,{text:'Selected example'}]);
+      await js("$('selectionOff').click()");
+      await until(()=>!bindings.has('CommandOrControl+Shift+S'),'turn off selected text shortcut');
+      await js("$('selectionReset').click()");
+      await until(()=>bindings.has('CommandOrControl+Shift+S'),'restore selected text shortcut');
+    }
     const key='CommandOrControl+Shift+Enter';
     assert(bindings.has(key) && bindings.has('CommandOrControl+Shift+B'));
     await js("$('off').click()");
@@ -293,6 +370,7 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
       await click('#quietFocused',"!notificationState.quietFocused && !$('quietFocused').checked");
     } else assert(await js("$('quietFocused').closest('label').hidden"));
     await click('#dnd',"notificationState.dnd");
+    assert(await js("$('testQuestion').disabled && $('testQuestionResult').textContent.includes('Resume')"));
     assert(item('Do Not Disturb').checked);
     await click('#setupTab',"!$('pausedSetup').hidden");
     await click('#testPopup',"$('testResult').textContent.includes('paused')");
@@ -301,6 +379,7 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     await expect("$('history').children.length===1");
     assert(await js("!$('history').querySelector('strong') && $('history').textContent.includes('<strong>')"));
     assert(await js("!!$('history').querySelector('.quiet')"));
+    assert(await js("$('history').querySelector('.delivery').textContent.includes('Do Not Disturb')"));
     await click('#history .mute',"notificationState.muted.length===1");
     alert('b','/fixtures/b/orbit','Which replay should I keep?');
     await expect("$('history').children.length===2");
@@ -315,6 +394,7 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     alert('c','/fixtures/a/orbit','All 42 regression checks passed.');
     await expect("$('history').children.length===3");
     assert(await js("!!$('history').firstElementChild.querySelector('.quiet')"));
+    assert(await js("$('history').firstElementChild.querySelector('.delivery').textContent.includes('project was muted')"));
     item('Snooze').submenu[0].click();
     await expect("notificationState.until>Date.now() && !$('paused').hidden");
     if (process.env.BINDY_TEST_CAPTURE) {
@@ -325,6 +405,21 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     await click('#resume',"!notificationState.until && !notificationState.dnd");
     await click('#clearHistory', "!$('empty').hidden && !$('muted').hidden");
     await click('#mutedList button', "$('muted').hidden");
+    await click('#testQuestion',"state.testState==='pending' && notificationState.history[0]?.outcome==='shown'");
+    await until(()=>main("shown?.localTest && !compact && $('replySubmit').disabled"),'local question displayed');
+    const ticket=await main('shown.ticket');
+    assert(await main("$('route').textContent.includes('Local test') && $('terminal').hidden"));
+    await main("document.querySelector('.choiceOption').click(); $('replySubmit').click()");
+    await expect("state.testState==='answered' && $('testQuestionResult').textContent.includes('Reply received')");
+    await until(()=>main("shown?.receipt==='Test reply received.'"),'local test receipt');
+    assert.equal(await main("ui.respond("+JSON.stringify(ticket)+",{decision:'accept'}).then(r=>r.error)"),
+      'Test closed. Start another in Notifications.');
+    await click('#testQuestion',"state.testState==='pending' && notificationState.history.length===2");
+    await until(()=>main("!!shown?.action && shown.localTest"),'second local test');
+    await main("const area=document.querySelector('.answerText'); area.value='Secret sample'; area.dispatchEvent(new Event('input')); $('replySubmit').click()");
+    await expect("state.testState==='answered'");
+    assert(await js("!JSON.stringify(notificationState).includes('Secret sample')"));
+    await click('#clearHistory', "!$('empty').hidden");
     await click('#generalTab',"!$('general').hidden");
     console.log('Notification history, per-project muting, DND, snooze and menu synchronization passed.');
   }

@@ -76,8 +76,17 @@ function manage(enabled, options) {
     }
     // A matching filename or marker alone is insufficient. Leave edits,
     // previous installations at other paths and linked files untouched.
+    const known=[body];
+    // A source checkout may already be set to start with npm's original
+    // runtime. Accept only this checkout's exact generated entry.
+    if (process.platform==='darwin' && !options.execPath && !options.root && !options.home) {
+      const root=path.resolve(__dirname,'..');
+      const source=path.join(root,'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron');
+      if (process.execPath.startsWith(path.join(root,'node_modules/.cache/bindy-menu-')))
+        known.push(plist(source,root));
+    }
     if (!info.isFile() || info.uid !== process.getuid() || info.nlink !== 1 ||
-        info.size !== Buffer.byteLength(body) || fs.readFileSync(file, 'utf8') !== body) throw conflict();
+        !known.some(text=>info.size===Buffer.byteLength(text)) || !known.includes(fs.readFileSync(file,'utf8'))) throw conflict();
     if (enabled !== false) return true;
     const current = stat(file);
     if (current?.ino !== info.ino || current.dev !== info.dev || current.ctimeMs !== info.ctimeMs) throw conflict();

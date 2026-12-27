@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const ui = window.bindy;
+const character=window.bindyPersonality;
 const preview = !ui;
 const sample = {
   command: 'pytest', code: 1, tail: [
@@ -10,8 +11,9 @@ const sample = {
     '  received       7.54605 m/s'
   ].join('\n')
 };
-let repo, busy = false, compact = false, latest = '', failure = null;
+let repo, busy = false, compact = false, latest = '', failure = null, canCompose = false;
 let draft, demoStopped = false;
+let images=[],addingImage=false;
 const controls = ['folder', 'detach', 'reset', 'agent', 'model', 'mode', 'prompt', 'sample'];
 let chatMood = 'idle', autoFold, shortcutLabel = '⌘⇧Space';
 const alerts = new Inbox();
@@ -32,10 +34,15 @@ function sizePrompt() {
   $('prompt').style.height = Math.min(97, $('prompt').scrollHeight) + 'px';
 }
 function layout() {
-  if (ui) ui.size(compact, $('widget').offsetHeight);
+  if (ui) ui.size(compact, $('widget').offsetHeight, $('reader').open || !!document.querySelector('.figure-view[open]'));
 }
 function fold(value) {
+  if ((value || $('chat').hidden) && $('savedChats').open) $('savedChats').close();
+  if (value) review.stop();
+  if (value || $('chat').hidden) document.querySelector('.figure-view[open]')?.close();
+  if ($('reader').open && (value || $('chat').hidden)) $('reader').close();
   compact = value;
+  character.fold(value);
   $('widget').classList.toggle('small', value);
   $('bubble').hidden = value;
   if (value) { clearTimeout(autoFold); $('prompt').blur(); }
@@ -98,6 +105,7 @@ function badge() {
     $('peek').textContent = n.app + ' · ' + noticeType(n) + ' · ' + destination(n) + ' ↗';
   }
   if (!$('alertList').hidden) drawList();
+  review.update();
 }
 function drawList() {
   const rows = $('alertRows');
@@ -134,6 +142,7 @@ function leaveCard() {
   $('decisionArea').replaceChildren();
 }
 function showList() {
+  review.stop();
   if (!notices.length) return showChat();
   clearTimeout(autoFold);
   if (compact || !$('chat').hidden) resumeChat = !compact;
@@ -145,6 +154,7 @@ function showList() {
   document.querySelector('.contents').scrollTop = 0;
 }
 function showChat(focus = true) {
+  review.stop();
   clearTimeout(autoFold);
   leaveCard();
   $('alertList').hidden = $('notice').hidden = true;
@@ -155,6 +165,7 @@ function showChat(focus = true) {
   fold(false);
   sizePrompt();
   markPreview('blank');
+  archive.restoreLatest();
   if (focus && !busy) $('prompt').focus();
 }
 function toggle() {
@@ -174,6 +185,13 @@ function summary(n) {
 }
 function dismissCard(n) {
   for (const item of group.length>1 ? group : [n]) alerts.dismiss(item);
+}
+function waitingCount() {
+  return new Set(notices.filter(item=>!item.silenced && !mutedProjects.has(item.projectId) &&
+    (item.kind==='question'||item.kind==='approval')).map(item=>item.sessionId||item.key)).size;
+}
+function reportNotice(n,outcome) {
+  if (n.noticeId) ui?.noticeOutcome?.(n.noticeId,outcome).catch(()=>{});
 }
 function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   clearTimeout(autoFold);
@@ -218,6 +236,10 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   if (done && summary(n)) $('route').textContent=summary(n);
   if (n.asyncQuestion && !n.action) $('route').textContent='Codex sent a message without a verified live reply target. Answer in the original terminal.';
   $('seeSessions').hidden=!ui?.dashboard || !done || !!n.receipt;
+  $('messageSession').hidden=!canCompose || !done || grouped || n.provider!=='codex' || !n.sessionId || !n.threadId;
+  $('messageSession').onclick=()=>ui.compose(n.sessionId);
+  $('viewChanges').hidden=$('messageSession').hidden || !n.turnId || !ui?.viewChanges;
+  $('viewChanges').onclick=()=>ui.viewChanges(n.sessionId,n.turnId);
   if (grouped) {
     $('noticeType').textContent='Turns finished';
     $('noticeWhere').textContent='';
@@ -234,7 +256,7 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   if (n.action) drawDecision(n);
   else if (n.receipt) {
     $('noticeTitle').textContent = n.receipt;
-    $('route').textContent = preview ? 'Check the matching terminal tab.' : n.uncertain ?
+    $('route').textContent = n.localTest ? 'No settings changed.' : preview ? 'Check the matching terminal tab.' : n.uncertain ?
       'Check the original terminal before trying again.' : 'Check the original terminal for the outcome.';
   }
   $('terminal').hidden = grouped || !n.terminal;
@@ -244,6 +266,9 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   $('separate').firstChild.textContent = resumeChat ? 'Back to chat ' : 'Quick ask ';
   badge();
   fold(false);
+  if ((combine || preview) && !mutedProjects.has(n.projectId)) {
+    character.react({...n,count:waitingCount()});
+  }
   markPreview(n.example || (done ? 'exampleDone' : question ? 'exampleQuestion' : 'exampleApproval'));
   if (preview && n.demoId) renderTerminal(n.demoId);
   document.querySelector('.contents').scrollTop = 0;
@@ -263,11 +288,26 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
     };
     autoFold = setTimeout(expire, 9500);
   }
+  // Only automatic presentations diagnose delivery. Opening the inbox later
+  // must not overwrite why an earlier alert stayed quiet.
+  if (combine) {
+    if (grouped) for (const item of group) reportNotice(item,'grouped');
+    else reportNotice(n,n.reminderId?'reminder':'shown');
+  }
 }
 function onNotice(n) {
+  try { return receiveNotice(n); }
+  catch (error) { reportNotice(n,'failed'); throw error; }
+}
+function receiveNotice(n) {
   if (n.kind === 'closed') {
     const closing = shown?.ticket && shown.ticket === n.ticket;
     const receipt = alerts.close(n);
+    if (receipt && n.localTest) {
+      receipt.localTest=true;
+      receipt.receipt=n.sent?'Test reply received.':'Test closed.';
+    }
+    if (review.active) { badge(); return; }
     if (closing && !compact) {
       // Never replace a button under a pending click with another approval.
       if (receipt) return showNotice(receipt);
@@ -282,8 +322,14 @@ function onNotice(n) {
     return;
   }
   if (!alerts.add(n)) {
+    if (!n.silenced) reportNotice(n,'duplicate');
     // A duplicate Stop can still retire an obsolete permission preview.
-    if (shown && !notices.includes(shown)) { leaveCard(); fold(true); }
+    if (!review.active && shown && !notices.includes(shown)) { leaveCard(); fold(true); }
+    badge();
+    return;
+  }
+  if (review.active || n.restored) {
+    if (!n.silenced) reportNotice(n,n.reminderId?'reminderQueued':n.restored?'restored':'review');
     badge();
     return;
   }
@@ -295,10 +341,17 @@ function onNotice(n) {
     return badge();
   }
   const readingChat = !compact && !$('chat').hidden;
-  const keepChat = readingChat && (busy || $('prompt').value.length > 0 || document.hasFocus());
+  const keepChat = readingChat && (busy || addingImage || images.length || $('reader').open || $('prompt').value.length > 0 || document.hasFocus());
   const pinned = shown && notices.includes(shown) && (shown.ticket || shown.uncertain ||
     (shown.kind !== 'done' && !shown.guessed && !n.ticket));
-  if (!compact && (keepChat || pinned || !$('alertList').hidden)) return badge();
+  if (!compact && (keepChat || pinned || !$('alertList').hidden)) {
+    reportNotice(n,n.reminderId?'reminderQueued':keepChat?'chat':pinned?'pinned':'inbox');
+    // A second agent can catch your eye without replacing the current card.
+    if (pinned && !shown.sending && !shown.drafts?.some(d=>d.text || d.choice!=null) &&
+        (n.kind==='approval'||n.kind==='question') && waitingCount()>1)
+      character.react({...n,count:waitingCount()});
+    return badge();
+  }
   if (compact || readingChat) resumeChat = readingChat;
   // Inbox priority must not reopen a deferred request in place of the
   // actual event that brought the hidden window back.
@@ -353,7 +406,85 @@ async function openTerminal(linkOnly = false) {
   layout();
   help.scrollIntoView({ block:'nearest' });
 }
+function imageControls() {
+  const custom=$('agent').value==='custom';
+  $('quickAttach').hidden=!ui?.pickQuickImages || custom;
+  $('quickAttach').disabled=busy || addingImage || images.length>=5;
+  $('send').disabled=addingImage || !$('quickImageError').hidden || (custom && images.length>0);
+  for (const button of $('quickImages').children) button.disabled=busy || addingImage;
+  if (custom && images.length) displayError('Remove the images to use a custom command.');
+}
+function imageIssue(error='') {
+  $('quickImageError').querySelector('span').textContent=error;
+  $('quickImageError').hidden=!error;
+  imageControls();
+}
+function showImages(files) {
+  images=files;
+  $('quickImages').replaceChildren(...files.map(file=>{
+    const button=document.createElement('button'),img=document.createElement('img'),x=document.createElement('span');
+    button.title='Remove '+file.name;
+    button.setAttribute('aria-label',button.title);
+    img.alt=file.name;
+    img.src=file.preview;
+    x.textContent='×';
+    button.append(img,x);
+    button.onclick=()=>editImages(()=>ui.removeQuickImage(file.id),false);
+    return button;
+  }));
+  imageControls();
+}
+async function editImages(action,adding=true) {
+  if (busy || addingImage || archive.opening) return;
+  addingImage=true;
+  imageControls();
+  $('reset').disabled=$('agent').disabled=true;
+  try {
+    const result=await action();
+    if (result.canceled) return;
+    if (result.error) return imageIssue(result.error);
+    if (adding) imageIssue();
+    showImages(result.files);
+    archive.save(false);
+    if (!images.length && $('agent').value==='custom') displayError('');
+    $('prompt').focus();
+  } catch {imageIssue('Couldn’t attach that image. Try again.');}
+  finally {
+    addingImage=false;
+    $('reset').disabled=$('agent').disabled=false;
+    imageControls();
+  }
+}
+$('quickAttach').onclick=()=>editImages(()=>ui.pickQuickImages());
+$('quickIgnore').onclick=()=>{ imageIssue(); archive.save(false); };
+if (ui?.addQuickImages) {
+  const chat=$('chat'),area=chat.querySelector('.composer');
+  function add(e,transfer) {
+    if (!transfer?.files.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const files=Array.from(transfer.files);
+    if (busy || addingImage) return imageIssue('Wait for the current action and try again.');
+    if ($('agent').value==='custom') return imageIssue('Custom commands only accept text.');
+    editImages(()=>ui.addQuickImages(files));
+  }
+  chat.addEventListener('paste',e=>add(e,e.clipboardData));
+  chat.addEventListener('dragover',e=>{
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect='copy';
+    area.classList.add('dragImage');
+  });
+  chat.addEventListener('dragleave',e=>{if (!chat.contains(e.relatedTarget)) area.classList.remove('dragImage');});
+  chat.addEventListener('drop',e=>{
+    $('buddy').classList.remove('dropTarget');
+    area.classList.remove('dragImage');
+    add(e,e.dataTransfer);
+  });
+}
 function setMode() {
+  imageControls();
   const p = $('agent').value;
   $('mode').value = 'read';
   $('mode').options[0].text = p === 'custom' ? 'Own rules' : p === 'claude' ? 'Restricted' : 'Read only';
@@ -363,9 +494,11 @@ function setMode() {
 }
 function lock(state) {
   busy = state;
+  $('quickHistory').disabled=state;
   for (const id of controls) $(id).disabled = state;
   $('stop').hidden = !state;
   $('send').hidden = state;
+  imageControls();
   if (!state) setMode();
 }
 function setRepo(path) {
@@ -383,19 +516,24 @@ function fill(text, focus = true) {
   $('prompt').value = text;
   sizePrompt();
   if (focus) $('prompt').focus();
+  if (text) archive.save(false);
 }
 function clearHistory() {
+  files=undefined;
+  if ($('reader').open) $('reader').close();
   $('history').replaceChildren();
   $('conversation').hidden = true;
   $('welcome').hidden = false;
   $('session').textContent = '';
-  $('copy').hidden = true;
+  $('expandReply').hidden = $('copy').hidden = true;
   latest = '';
   setMode();
   displayError('');
 }
 // Local, deterministic cues. The quote never enters the model prompt.
 function greeting(f) {
+  if (document.documentElement.dataset.personality==='professional')
+    return f?'Command failed.':'Ask about this project.';
   if (!f) return 'It looks like you’re writing code.';
   if (/undefined reference to|undefined symbols for architecture|unresolved external symbol/i.test(f.tail))
     return 'It looks like you made a promise the linker can’t keep.';
@@ -406,6 +544,7 @@ function greeting(f) {
   return 'It looks like ' + f.command + ' has notes.';
 }
 function home(f = null) {
+  archive.fresh();
   showChat(false);
   clearHistory();
   failure = f;
@@ -414,6 +553,7 @@ function home(f = null) {
   $('tail').scrollTop = $('tail').scrollHeight;
   $('greeting').textContent = repo || f ? greeting(f) : 'What’s on your mind?';
   $('hint').textContent = f ? 'Check the output for secrets before sending.' : repo ? 'Would you like a second pair of eyes?' : 'This chat is separate from your terminal sessions.';
+  $('chooseSession').hidden=!canCompose || !!f || !!repo;
   setMood(f ? 'alert' : 'idle', f ? 'Exit ' + f.code : 'Ready');
   $('prompt').placeholder = repo ? 'Ask about your code…' : 'Ask a quick question…';
   $('suggestions').hidden = !!f || (!repo && !preview);
@@ -443,6 +583,7 @@ $('detach').onclick = async () => {
   setRepo(null); home(); fill(text);
 };
 $('agent').onchange = async () => {
+  if (archive.opening) return;
   if (ui) await ui.reset();
   const prompt = $('prompt').value;
   home(failure && { ...failure, tail: $('tail').value });
@@ -451,22 +592,48 @@ $('agent').onchange = async () => {
 $('review').onclick = () => fill($('agent').value === 'claude' ? 'Find the most useful test for understanding this project. Explain what it checks.' : 'Review my staged and unstaged changes for regressions. Give file and line references. Keep it brief.');
 $('explain').onclick = () => fill('What does this repository do? Point me to the entry point and one useful test.');
 $('discard').onclick = () => { const text = $('prompt').value; home(); fill(text); };
-$('reset').onclick = async () => { if (ui) await ui.reset(); home(); };
+$('reset').onclick = async () => {
+  if (ui) {
+    await ui.reset();
+    if (images.length) await editImages(()=>ui.clearQuickImages());
+  }
+  imageIssue();
+  home();
+};
 $('min').onclick = toggle;
 $('quit').onclick = () => ui ? ui.quit() : toggle();
-$('copy').onclick = async () => {
+$('expandReply').onclick = () => {
+  if (busy || !latest || $('reader').open) return;
+  renderReply($('readerBody'),latest,files);
+  $('reader').showModal();
+  $('readerBody').scrollTop = 0;
+  layout();
+};
+$('closeReader').onclick = () => $('reader').close();
+$('reader').onclose = () => {
+  if ($('reader').open) return;
+  $('readerBody').replaceChildren();
+  layout();
+};
+$('copy').onclick = $('readerCopy').onclick = async event => {
+  const button = event.currentTarget;
   try {
     if (ui) await ui.copy(latest);
     else await navigator.clipboard.writeText(latest);
-    $('copy').textContent = 'Copied';
-  } catch { $('copy').textContent = 'Select text to copy'; }
-  setTimeout(() => { $('copy').textContent = 'Copy reply'; }, 1600);
+    button.textContent = 'Copied';
+  } catch { button.textContent = 'Select text to copy'; }
+  setTimeout(() => { button.textContent = 'Copy reply'; }, 1600);
 };
-$('prompt').oninput = sizePrompt;
+$('prompt').oninput = () => { sizePrompt(); archive.save(false); };
 $('prompt').onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
 };
 document.addEventListener('keydown', e => {
+  if ($('savedChats').open) return;
+  if ($('reader').open) {
+    if (e.key === 'Escape') { e.preventDefault(); $('reader').close(); }
+    return;
+  }
   if (e.key === 'Escape' && !compact) { toggle(); if (ui) ui.release(); }
   if (preview && (e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'Space') {
     e.preventDefault(); showChat();
@@ -479,18 +646,35 @@ $('stop').onclick = () => {
   demoStopped = true;
   if (ui) ui.stop();
 };
+// Markdown presentation changes the DOM. Keep each original answer for Copy
+// and for a faithful restore after the hidden renderer has been released.
+const rawReplies=new WeakMap();
+let files;
+function formatReply(node,text,final=true) {
+  rawReplies.set(node,text);
+  renderReply(node,text,final?files:undefined);
+}
+const transcript=()=>Array.from($('history').children,row=>rawReplies.get(row)??row.textContent);
+let streamText='',streamTimer;
 function progress(data) {
   if (!busy) return;
-  const history = $('history');
-  const down = history.scrollHeight - history.scrollTop - history.clientHeight < 35;
-  if (data.type === 'status') setMood('busy', data.text);
-  if (data.type === 'replace') draft.textContent = data.text;
-  if (data.type === 'delta') draft.append(data.text);
-  if (down) history.scrollTop = history.scrollHeight;
+  if (data.type === 'status') return setMood('busy', data.text);
+  if (data.type === 'replace') streamText=data.text;
+  else if (data.type === 'delta') streamText+=data.text;
+  else return;
+  // Coalesce arriving chunks so rapidly streaming text doesn't cause a
+  // full parse and layout per token. A final answer renders immediately.
+  if (!streamTimer) streamTimer=setTimeout(()=>{
+    streamTimer=null;
+    const history=$('history');
+    const down=history.scrollHeight-history.scrollTop-history.clientHeight<35;
+    formatReply(draft,streamText,false);
+    if (down) history.scrollTop=history.scrollHeight;
+  },streamText.length>32000?300:80);
 }
 async function submit() {
-  if (busy) return;
-  const question = $('prompt').value.trim();
+  if (busy || archive.opening || $('savedChats').open || $('send').disabled) return;
+  const question = $('prompt').value.trim() || (images.length?'Describe the attached image'+(images.length>1?'s':'')+'.':'');
   if (!question) { $('prompt').focus(); return; }
   const agent = $('agent').value, write = $('mode').value === 'write';
   const tail = failure ? $('tail').value.trim() : '';
@@ -500,13 +684,17 @@ async function submit() {
   const previous = history.childElementCount;
   displayError('');
   lock(true);
+  const started=Date.now();
+  character.quick(started);
+  streamText='';
   setMood('busy', 'Starting…');
-  $('welcome').hidden = $('log').hidden = $('copy').hidden = true;
+  $('welcome').hidden = $('log').hidden = $('expandReply').hidden = $('copy').hidden = true;
   $('conversation').hidden = false;
   $('session').textContent = write ? 'Workspace write' : '';
   const q = document.createElement('div');
   q.className = 'question';
-  q.textContent = question + (tail ? '  [+ output]' : '');
+  q.textContent = question + (tail ? '  [+ output]' : '') +
+    (images.length?'  ['+images.length+(images.length===1?' image]':' images]'):'');
   draft = document.createElement('div');
   history.append(q, draft);
   history.scrollTop = history.scrollHeight;
@@ -514,31 +702,42 @@ async function submit() {
   sizePrompt();
   let result;
   try {
-    result = await (ui ? ui.ask({ agent, prompt, write, model:$('model').value }) : simulate(question, !!tail, write));
+    result = await (ui ? ui.ask({ agent, prompt, write, model:$('model').value,imageIds:images.map(f=>f.id) }) : simulate(question, !!tail, write));
   } catch (err) { result = { error: err.message }; }
+  clearTimeout(streamTimer);
+  streamTimer=null;
+  streamText='';
+  character.quick(null);
   lock(false);
   if (result.canceled || result.error) {
     draft.remove(); q.remove();
     $('conversation').hidden = !previous;
     $('welcome').hidden = !!previous;
     $('log').hidden = !failure;
-    $('copy').hidden = !latest;
+    $('expandReply').hidden = $('copy').hidden = !latest;
     $('session').textContent = '';
     fill(question, !compact && !$('chat').hidden && document.hasFocus());
     setMood('idle', 'Canceled');
     if (result.error === 'Stopped.') setMood('idle', 'Stopped');
-    else if (result.error) displayError(result.error);
+    else if (result.error) {
+      displayError(result.error);
+      if (!compact && !$('chat').hidden) character.react({kind:'done',failed:true});
+    }
     return;
   }
+  showImages([]);
   failure = null;
   $('tail').value = '';
   latest = result.text;
-  draft.textContent = latest;
+  files=replyFiles(ui,result.refs,layout);
+  formatReply(draft,latest);
+  archive.save(true);
   history.scrollTop = q.offsetTop - history.offsetTop;
-  $('copy').hidden = false;
+  $('expandReply').hidden = $('copy').hidden = false;
   $('session').textContent = preview ? 'Scripted reply' : result.resumable ? 'Same thread' : 'Single turn';
   $('prompt').placeholder = result.resumable ? 'Ask a follow-up…' : 'Ask another question…';
   setMood('done', 'Done');
+  if (!compact && !$('chat').hidden) character.react({kind:'done',durationMs:Date.now()-started});
   if (!compact && !$('chat').hidden && document.hasFocus()) $('prompt').focus();
 }
 $('send').onclick = submit;
@@ -567,7 +766,8 @@ async function simulate(q, attached, write) {
   demoStopped = false;
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   let text;
-  if (/fixed.step|replay|integrator/i.test(q)) text = 'Use the same step size and event ordering for a deterministic replay. If you also need an accuracy check, compare against a separate run with half the step size.';
+  if (/fixed.step|replay|integrator/i.test(q)) text = 'Use the same step size and event ordering for a **deterministic replay**. If you also need an accuracy check, compare against a separate run with half the step size.';
+  else if (/\bbindy\b/i.test(q)) text = '**Bindy lets you walk away from your AI coding agents without losing track of them.**\n\n- Open **Sessions** to see who needs you.\n- Pick *Review* to answer a question.\n- Use the terminal button to jump back.';
   else if (attached) text = 'The numbers differ by a factor of 1,000. With radius in km and μ in km³/s², √(μ/r) gives km/s. The test expects m/s.\n\nIf the public API promises m/s, convert the result once at the boundary.\n\nreturn 1000 * sqrt(mu_km3_s2 / r_km)';
   else if (/review|changes|diff/i.test(q)) text = 'The new speed function returns km/s. Its caller still expects m/s. Add a test with r = 7,000 km and check for about 7,546 m/s.';
   else if (/repo|project|entry/i.test(q)) text = 'This example project calculates circular orbital speed. Start with circular_speed() in orbit.py, then compare the units in test_orbit.py.';
@@ -639,13 +839,15 @@ function drawDecision(n) {
     }
   };
   const route = $('route');
-  if (n.provider === 'claude') {
+  if (n.localTest) {
+    route.textContent='Local test · Your answer stays in Bindy. No settings change.';
+  } else if (n.provider === 'claude') {
     route.replaceChildren(n.app + ' · ',el('b',null,destination(n)));
     if (n.expires) route.append(el('div','expires','Reply by ' + new Date(n.expires).toLocaleTimeString() +
       ' or continue in the terminal.'));
   } else if (d.steer) {
     route.replaceChildren('Active turn in ',target,el('div','expires',
-      'Sends a chat message to this turn. The terminal question may stay open.'));
+      'Bindy matches each answer to its question in this terminal.'));
   } else route.replaceChildren(d.follow ? 'New turn in ' : 'Replies to ',target);
   $('noticeTitle').textContent = d.kind === 'approval' ? d.title :
     (d.follow ? 'Reply in this chat' : n.app + ' has a question.');
@@ -669,6 +871,7 @@ function drawDecision(n) {
   async function submitDecision(input) {
     if (n.sending || shown !== n || !notices.includes(n) || !feedback.isConnected ||
         !n.ticket || $('notice').hidden || compact) return;
+    if (review.active && input.decision==='accept' && !review.confirm(n)) return;
     n.error = '';
     n.sending = true;
     showSending();
@@ -699,7 +902,7 @@ function drawDecision(n) {
         (!d.questions[i].requiresChoice && !!a.text.trim()));
       submitBtn.disabled = !ready || !!n.sending;
     }
-    const submitBtn = button('replySubmit',d.steer ? 'Send to active turn' : d.follow ? 'Start new turn' : 'Send reply', () =>
+    const submitBtn = button('replySubmit',n.localTest ? 'Test reply' : d.steer ? 'Send to active turn' : d.follow ? 'Start new turn' : 'Send reply', () =>
       submitDecision({answers:n.drafts.map(({id,choice,text}) => ({id,choice,text}))}));
     d.questions.forEach((q,i) => {
       const entry = n.drafts[i];
@@ -853,24 +1056,181 @@ function setupExamples() {
   showExample('A');
 }
 
+// Persistent Quick ask history is opt-in. Opening a previous chat restores
+// its text only. An in-process window release still retains the CLI session.
+const archive=(()=>{
+  const panel=$('savedChats'),keep=$('keepChats');
+  let enabled=false,initialized=false,opening=false,id,confirm;
+  const hint=text=>{
+    $('saveHint').textContent=text||'';
+    $('saveHint').hidden=!text;
+  };
+  function configure(settings,state) {
+    if (!settings || settings.disabled || !ui?.quickHistory) return;
+    id=state?.id || crypto.randomUUID();
+    enabled=settings.enabled;
+    initialized=state?.initialized || !enabled;
+    $('quickHistory').hidden=false;
+    hint(settings.error);
+  }
+  async function request(action,value) {
+    const result=await ui.quickHistory(action,value).catch(()=>({error:'Couldn’t update Quick ask history.'}));
+    if (result.error) {
+      hint(result.error);
+      $('saveError').textContent=result.error;
+      $('saveError').hidden=false;
+    }
+    return result;
+  }
+  function fresh() {
+    if (!id || opening) return;
+    id=crypto.randomUUID();
+    hint('');
+    if (enabled) void request('new');
+  }
+  async function save(full) {
+    if (!enabled || !initialized || opening || busy || failure || $('agent').value==='custom') return;
+    const value={id,agent:$('agent').value,text:$('prompt').value,
+      needsImages:images.length>0 || !$('quickImageError').hidden};
+    if (full) value.lines=transcript();
+    return request(full?'save':'draft',value);
+  }
+  async function open(value) {
+    if (opening || busy || addingImage || images.length || failure) return;
+    initialized=opening=true;
+    $('quickAttach').disabled=true;
+    for (const key of controls) $(key).disabled=true;
+    try {
+      const result=await request(value?'open':'init',value);
+      if (result.project) hint('To reopen your last chat, attach '+result.project+' and choose History.');
+      if (!result.chat || !result.chat.sameProject) return;
+      const chat=result.chat;
+      id=chat.id;
+      $('agent').value=chat.agent;
+      $('agent').dispatchEvent(new Event('change'));
+      clearHistory();
+      files=replyFiles(ui,result.refs,layout);
+      restoreChat({...chat,session:'Restored · Fresh context',scroll:1e8,
+        selection:[chat.text.length,chat.text.length,'none']});
+      imageIssue(chat.needsImages?'Images weren’t saved. Reattach them or continue with text only.':'');
+      hint('');
+      panel.close();
+    } finally {
+      for (const key of controls) $(key).disabled=false;
+      setMode();
+      opening=false;
+      if (!compact && !$('chat').hidden && document.hasFocus() && !panel.open) $('prompt').focus();
+    }
+  }
+  function render(result) {
+    if (typeof result.enabled==='boolean') enabled=result.enabled;
+    keep.checked=enabled;
+    $('clearChats').hidden=!enabled || (!result.items?.length && !result.error);
+    $('clearChats').disabled=!!images.length || addingImage;
+    $('savedRows').replaceChildren();
+    if (!enabled || result.error) return;
+    for (const item of result.items || []) {
+      const button=el('button',null,item.title || 'Untitled chat');
+      const where=item.repo?.split('/').at(-1) || 'Quick ask';
+      const name=item.agent==='codex'?'Codex':'Claude Code';
+      const date=new Date(item.updated).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+      button.title=item.repo || where;
+      button.append(el('small',null,[name,where,date,item.draft?'Draft':'',item.id===id?'Open':''].filter(Boolean).join(' · ')));
+      if (!item.sameProject) {
+        button.append(el('small',null,item.repo?'Attach '+item.repo+' to reopen':'Detach project to reopen'));
+        button.disabled=true;
+      } else if (item.id===id) button.onclick=()=>panel.close();
+      else if (images.length || addingImage || !$('quickImageError').hidden || $('agent').value==='custom') {
+        button.append(el('small',null,'Start a new chat before switching'));
+        button.disabled=true;
+      } else button.onclick=()=>open(item.id);
+      $('savedRows').append(button);
+    }
+    if (!result.items?.length) $('savedRows').append(el('small',null,'Your next chat will appear here.'));
+  }
+  function erase(action) {
+    confirm=action;
+    $('eraseInfo').textContent=action==='disable'
+      ? 'Turn off history and erase all saved chats? The open chat stays in memory.'
+      : 'Erase all saved chats, including the open chat and its text draft?';
+    $('confirmErase').hidden=!action;
+    $('clearChats').hidden=!!action || (!$('savedRows').querySelector('button') && $('saveError').hidden);
+    $('savedRows').hidden=keep.disabled=!!action;
+    if (action) $('keepSaved').focus();
+  }
+  $('quickHistory').onclick=async()=>{
+    if (opening || busy || addingImage || panel.open) return;
+    $('saveError').hidden=true;
+    erase(null);
+    keep.disabled=true;
+    $('clearChats').hidden=true;
+    $('savedRows').replaceChildren();
+    panel.showModal();
+    render(await request('list'));
+    keep.disabled=false;
+  };
+  keep.onchange=async()=>{
+    if (!keep.checked) { keep.checked=true; return erase('disable'); }
+    keep.disabled=true;
+    const result=await request('enable');
+    keep.disabled=false;
+    if (result.error) return render(result);
+    enabled=initialized=true;
+    hint('');
+    await save(true);
+    render(await request('list'));
+  };
+  $('keepSaved').onclick=()=>erase(null);
+  $('clearChats').onclick=()=>erase('clear');
+  $('eraseSaved').onclick=async()=>{
+    const action=confirm;
+    if (!action) return;
+    $('eraseSaved').disabled=$('keepSaved').disabled=true;
+    const result=await request(action);
+    $('eraseSaved').disabled=$('keepSaved').disabled=false;
+    erase(null);
+    render(result);
+    if (result.error) return;
+    hint('');
+    if (action==='clear') {
+      panel.close();
+      await ui.reset();
+      home();
+    }
+  };
+  $('closeSaved').onclick=()=>panel.close();
+  return {configure,fresh,save,get opening(){return opening;},
+    snapshot:()=>({id,initialized}),
+    restoreLatest:()=>{if (enabled && !initialized) void open();}};
+})();
+
 function saveIdleChat(token) {
-  if (!compact || notices.length || busy || failure || $('mode').value!=='read' || !$('error').hidden) return;
+  if (archive.opening || $('savedChats').open) return;
+  if (images.length || addingImage || !$('quickImageError').hidden) return;
+  if (!compact || busy || failure || $('mode').value!=='read' || !$('error').hidden) return;
+  // Interactive decisions and drafts stay alive. Passive cards can be
+  // restored by ID without waking the paperclip or replaying their sounds.
+  if (notices.some(n=>!n.passiveId || n.ticket || n.uncertain || n.drafts || n.sending)) return;
   const prompt=$('prompt');
-  const lines=Array.from($('history').children, row=>row.textContent);
+  const lines=transcript();
   // Leave very large conversations in place instead of copying them over IPC.
   if (lines.length>512 || lines.reduce((n,text)=>n+text.length,0)>2*1024*1024) return;
-  const chat={agent:$('agent').value, text:prompt.value, lines,
+  const chat={agent:$('agent').value, text:prompt.value, lines,archive:archive.snapshot(),
     selection:[prompt.selectionStart,prompt.selectionEnd,prompt.selectionDirection],
     session:$('session').textContent, scroll:$('history').scrollTop};
-  ui.idleReady(token,chat).catch(()=>{}); // The window can close before IPC returns.
+  ui.idleReady(token,chat,notices.map(n=>n.passiveId)).catch(()=>{});
 }
 function restoreChat(chat) {
   fill(chat.text,false);
   $('prompt').setSelectionRange(...chat.selection);
   if (!chat.lines.length) return;
   const history=$('history');
-  chat.lines.forEach((text,i)=>history.append(el('div',i%2 ? null : 'question',text)));
-  $('conversation').hidden=$('copy').hidden=false;
+  chat.lines.forEach((text,i)=>{
+    const row=el('div',i%2 ? null : 'question',text);
+    if (i%2) formatReply(row,text);
+    history.append(row);
+  });
+  $('conversation').hidden=$('expandReply').hidden=$('copy').hidden=false;
   $('welcome').hidden=true;
   $('session').textContent=chat.session;
   latest=chat.lines.at(-1);
@@ -879,6 +1239,10 @@ function restoreChat(chat) {
   history.scrollTop=chat.scroll;
 }
 
+const review=window.createReviewQueue({
+  items:notices,leave:leaveCard,show:n=>{ resumeChat=false;showNotice(n); },
+  fold:()=>fold(true),terminal:()=>openTerminal(),exit:()=>ui?.reviewExit?.()
+});
 async function start() {
   if (preview) {
     document.body.classList.add('demo');
@@ -894,6 +1258,8 @@ async function start() {
     setupExamples();
   } else {
     const data = await ui.info();
+    window.configureActivity(data.activity);
+    ui.activity?.(window.configureActivity);
     window.configureAppearance(data.appearance);
     ui.appearanceChanged?.(window.configureAppearance);
     if (data.custom) $('agent').add(new Option(data.custom, 'custom'));
@@ -912,7 +1278,8 @@ async function start() {
     ui.connectionChanged?.(updateConnection);
     function updateShortcut({ shortcut, registered }) {
       shortcutLabel = registered ? shortcut.replace('CommandOrControl+',data.mac ? '⌘' : 'Ctrl+').replace('Shift+',data.mac ? '⇧' : 'Shift+') : '';
-      $('buddy').title = 'Click to toggle · Drag to move' + (shortcutLabel ? ' · ' + shortcutLabel : '');
+      $('buddy').title = 'Click to toggle · Drag to move' + (data.canCompose?' · Drop files to send to a session':'') +
+        (shortcutLabel ? ' · ' + shortcutLabel : '');
       badge();
     }
     updateShortcut(data);
@@ -922,6 +1289,25 @@ async function start() {
       $('warning').textContent = next.startupError || '';
     });
     if (!data.legacy && ui.settings) {
+      canCompose=!!data.canCompose;
+      if (canCompose) {
+        $('chooseSession').onclick=()=>ui.compose();
+        document.addEventListener('dragover',event=>{
+          if (!event.dataTransfer.types.includes('Files')) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect='copy';
+          $('buddy').classList.add('dropTarget');
+        });
+        document.addEventListener('dragleave',event=>{
+          if (!event.relatedTarget) $('buddy').classList.remove('dropTarget');
+        });
+        document.addEventListener('drop',event=>{
+          $('buddy').classList.remove('dropTarget');
+          if (!event.dataTransfer.files.length) return;
+          event.preventDefault();
+          ui.dropFiles(Array.from(event.dataTransfer.files));
+        });
+      }
       $('settings').hidden = false;
       $('min').hidden=true;
       $('quit').title='Fold Bindy';
@@ -933,7 +1319,11 @@ async function start() {
       $('noticeTools').hidden=$('listHistory').hidden=false;
       $('noticeHistory').onclick=$('listHistory').onclick=()=>ui.settings('notifications');
       mutedProjects=new Set(data.muted);
-      ui.mutedProjects?.(ids=>{mutedProjects=new Set(ids);updateMuteButton();});
+      ui.mutedProjects?.(ids=>{
+        mutedProjects=new Set(ids);
+        if (shown && mutedProjects.has(shown.projectId)) character.stop();
+        updateMuteButton();
+      });
       $('settings').onclick = () => ui.settings();
     }
     ui.idleCheck?.(saveIdleChat);
@@ -946,7 +1336,15 @@ async function start() {
       await ui.focusAsk?.();
       if (!compact && !$('chat').hidden && !busy) $('prompt').focus();
     });
+    ui.openReview?.(async()=>{
+      clearTimeout(autoFold);
+      if ($('reader').open) $('reader').close();
+      fold(false);
+      review.open();
+      await ui.focusAsk();
+    });
     ui.openAlerts?.(id=>{
+      review.stop();
       const target=id && notices.find(n=>n.sessionId===id && (n.kind==='question'||n.kind==='approval'));
       if (target) showNotice(target);
       else showList();
@@ -955,13 +1353,18 @@ async function start() {
       const item=notices.find(n=>n.reminderId===id);
       if (!item || !item.silenced) return;
       item.silenced=false;
-      if (compact) { resumeChat=false; showNotice(item); }
-      else badge();
+      if (compact) { resumeChat=false; showNotice(item,true); }
+      else { reportNotice(item,'reminderQueued'); badge(); }
     });
     setRepo(data.repo);
     home(data.failure);
-    if (data.sleepingChat) restoreChat(data.sleepingChat);
+    if (data.sleepingChat) {
+      files=replyFiles(ui,data.refs,layout);
+      restoreChat(data.sleepingChat);
+    }
+    archive.configure(data.quickHistory,data.sleepingChat?.archive);
     if (data.startupError) {
+      archive.restoreLatest();
       $('warning').textContent = data.startupError;
       $('warning').hidden = false;
     } else if (!data.legacy) fold(true);

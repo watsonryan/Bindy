@@ -4,10 +4,13 @@ import {readFileSync, existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createRequire} from 'node:module';
 const root=resolve(import.meta.dirname,'..'), tap=resolve(root,'../homebrew-bindy');
-const version=createRequire(import.meta.url)('../package.json').version;
-const tag='v'+version, archive='Bindy-'+version+'-mac-arm64.zip';
+const require=createRequire(import.meta.url);
+const {version}=require('../package.json');
+const {releaseInfo}=require('./release-info.cjs');
+const {feedName}=require('../src/updates.cjs');
+const tag='v'+version;
 const owner='watsonryan', app=owner+'/Bindy', formula=owner+'/homebrew-bindy';
-const file=resolve(root,'dist',archive), html=resolve(root,'dist/Bindy-Interactive.html');
+const html=resolve(root,'dist/Bindy-Interactive.html');
 const cask=resolve(tap,'Casks/bindy.rb');
 const title='A desktop paperclip for Codex and Claude Code questions, approvals and Quick ask';
 const run=(cmd,...args)=>execFileSync(cmd,args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
@@ -32,12 +35,13 @@ function publish() {
     check(git(dir,'remote','get-url','--push','origin')==='git@github.com:'+name+'.git','Unexpected remote for '+dir);
     check(git(dir,'branch','--show-current')==='main' && !git(dir,'status','--porcelain'),'Use a clean main branch in '+dir);
   }
-  const sha=read(file+'.sha256').split(' ')[0];
+  const {archive,file,sha,feed,feedSha}=releaseInfo(resolve(root,'dist'),version,'arm64');
   check(run(process.execPath,'scripts/cask.cjs')===read(cask),'Cask does not match this archive.');
   check(existsSync(html) && read(html).includes('Offline demo'),'Generate the demo first.');
   const commit=git(root,'rev-parse','HEAD');
   check(git(root,'rev-parse',tag+'^{commit}')===commit,'The local tag must point to the release commit.');
   console.log('Verified local release',tag,commit,sha);
+  if (feed) console.log('Verified native update feed',feed,feedSha);
   if (process.argv.length===2) return;
   check(process.argv.length===3 && process.argv[2]==='--publish','Use --publish to publish.');
   check(gh('api','user','--jq','.login')===owner,'Sign in to GitHub as '+owner);
@@ -47,13 +51,18 @@ function publish() {
   const endpoint='repos/'+app;
   const releaseUrl=endpoint+'/releases/tags/'+tag;
   if (!remote(releaseUrl)) {
+    const signing=feed ? 'Developer ID signed and Apple notarized. Supports in-app updates.' :
+      'Ad-hoc signature only, no Apple notarization.';
     gh('release','create',tag,'--repo',app,'--verify-tag','--prerelease','--title','Bindy '+tag,
-      '--notes','Apple silicon beta for macOS 13+. Ad-hoc signature only, no Apple notarization. See the README for source and hook setup.',
-      file,file+'.sha256',html,cask);
+      '--notes','Apple silicon beta for macOS 13+. '+signing+' See the README for source and hook setup.',
+      file,file+'.sha256',html,cask,...(feed?[feed]:[]));
   }
   const release=remote(releaseUrl);
   const zip=release?.assets.find(asset=>asset.name===archive);
   check(zip?.digest==='sha256:'+sha && zip.state==='uploaded','Check GitHub’s archive digest before publishing the cask.');
+  const metadata=release.assets.find(asset=>asset.name===feedName('arm64'));
+  check(feed ? metadata?.digest==='sha256:'+feedSha && metadata.state==='uploaded' : !metadata,
+    'Check GitHub’s native update feed before publishing the cask.');
   git(tap,'push','origin','main');
   console.log('Published',release.html_url,'and the matching Homebrew tap.');
   const pages=remote(endpoint+'/pages');

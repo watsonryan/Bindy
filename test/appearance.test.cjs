@@ -7,8 +7,8 @@ const path = require('node:path');
 const {appearanceStore} = require('../src/appearance.cjs');
 const {runInNewContext} = require('node:vm');
 
-const defaults = {theme:'auto', accent:'blue', animate:true, hideIdle:false};
-const choice = {theme:'dark', accent:'teal', animate:false, hideIdle:true};
+const defaults = {theme:'auto', accent:'blue', animate:true, hideIdle:false, personality:'friendly'};
+const choice = {theme:'dark', accent:'teal', animate:false, hideIdle:true, personality:'chaotic'};
 function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'bindy-appearance-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -27,7 +27,20 @@ test('appearance defaults follow the system without writing on launch', t=>{
 test('old appearance files retain their choices and show the clip', t=>{
   const dir = folder(t);
   fs.writeFileSync(path.join(dir,'appearance.json'),JSON.stringify({theme:'dark',accent:'teal',animate:false}));
-  assert.deepEqual(appearanceStore(dir).get(), {...choice, hideIdle:false});
+  assert.deepEqual(appearanceStore(dir).get(), {...choice, hideIdle:false, personality:'friendly'});
+});
+
+test('upgrading to personality modes preserves appearance, motion and hidden idle preferences', t=>{
+  const dir=folder(t), file=path.join(dir,'appearance.json');
+  const legacy={theme:'dark',accent:'teal',animate:false,hideIdle:true};
+  fs.writeFileSync(file,JSON.stringify(legacy));
+  const store=appearanceStore(dir);
+  assert.deepEqual(store.get(),{...legacy,personality:'friendly'});
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')),legacy);
+  for (const personality of ['professional','chaotic','friendly']) {
+    store.set({...store.get(),personality});
+    assert.deepEqual(appearanceStore(dir).get(),{...legacy,personality});
+  }
 });
 
 test('appearance choices persist privately and can be reset', t=>{
@@ -50,7 +63,8 @@ test('malformed settings and untrusted values cannot override preferences', t=>{
   }
   const store = appearanceStore(dir);
   store.set(choice);
-  for (const bad of [null,{}, {...choice,accent:'pink'}, {...choice,animate:1}, {...choice,hideIdle:'yes'}, {...choice,theme:'other'}])
+  for (const bad of [null,{}, {...choice,accent:'pink'}, {...choice,animate:1}, {...choice,hideIdle:'yes'}, {...choice,theme:'other'},
+    {...choice,personality:'extra'}, {...choice,personality:null}, {...choice,personality:['professional']}])
     assert.throws(()=>store.set(bad));
   assert.deepEqual(store.get(), choice);
   assert.deepEqual(appearanceStore(dir).get(), choice);

@@ -1,7 +1,7 @@
 'use strict';
 const { spawn } = require('node:child_process');
 const path = require('node:path');
-const proc = spawn(require('electron'), [path.resolve(__dirname,'..')], {
+const proc = spawn(require('./menu-runtime.cjs').runtime(), [path.resolve(__dirname,'..')], {
   detached: true, stdio: 'ignore'
 });
 proc.once('error', error => { console.error(error.message); process.exitCode = 1; });

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
+const { display, inline } = require('./fixtures/equations.cjs');
 
 if (!process.versions.electron) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bindy-demo-'));
@@ -19,6 +20,7 @@ if (!process.versions.electron) {
   } finally { fs.rmSync(dir, { recursive:true, force:true,maxRetries:4 }); }
 } else {
   const { app, BrowserWindow } = require('electron');
+  app.dock?.hide();
   app.whenReady().then(async () => {
     const win = new BrowserWindow({show:false,width:760,height:830,webPreferences:{
       sandbox:true, contextIsolation:true, nodeIntegration:false, backgroundThrottling:false
@@ -63,6 +65,32 @@ if (!process.versions.electron) {
     await js("$('blank').click(); $('tryReplay').click(); submit()");
     assert.equal(await js("$('session').textContent"),'Scripted reply');
     assert.match(await js("$('history').lastChild.textContent"),/deterministic replay/);
+    assert.equal(await js("$('history').lastChild.querySelector('strong')?.textContent"),'deterministic replay');
+    assert.equal(await js("getComputedStyle($('history').lastChild.querySelector('strong')).fontWeight"),'700');
+    assert.match(await js("latest"),/\*\*deterministic replay\*\*/);
+    assert.equal(await js("document.querySelectorAll('script[src],link[rel=stylesheet]').length"),0);
+    const titles=['Einstein field equations','Orbital dynamics with perturbations','Quantum mechanical path integral',
+      'Extended Kalman filter','Riemann zeta function'];
+    const sample=display.map((tex,i)=>'### '+titles[i]+'\n\\[\n'+tex+'\n\\]').join('\n\n')+
+      '\n\nEuler’s identity \\('+inline[0]+'\\) and the Gaussian integral $'+inline[1]+'$.';
+    await js('latest='+JSON.stringify(sample)+';formatReply($("history").lastChild,latest)');
+    assert.equal(await js("rawReplies.get($('history').lastChild)"),sample);
+    assert.equal(await js("$('history').querySelectorAll('.katex-display').length"),display.length);
+    assert.equal(await js("$('history').querySelectorAll('.reply-math-inline .katex').length"),inline.length);
+    await js("$('expandReply').click()");
+    assert(await js("$('reader').open"));
+    assert.equal(await js("$('readerBody').querySelectorAll('.katex-mathml math').length"),display.length+inline.length);
+    assert.equal(await js("document.querySelectorAll('.reply-math-source,.katex-error').length"),0);
+    assert(await js("document.fonts.ready.then(fonts=>Array.from(fonts).some(f=>f.family.includes('KaTeX_Main') && f.status==='loaded'))"));
+    assert(await js("$('readerBody').scrollWidth <= $('readerBody').clientWidth"));
+    if (process.env.BINDY_CAPTURE_MATH==='1') {
+      await theme('light');
+      await js("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))");
+      const shot=await win.webContents.capturePage({}, {stayHidden:true,stayAwake:true});
+      fs.writeFileSync(path.resolve(__dirname,'../dist/Quick-ask-math.png'),shot.toPNG());
+    }
+    await js("$('closeReader').click()");
+    assert(!await js("$('reader').open"));
     // Isolate the renderer-only approval and prose controls. Nothing in
     // this file has a transport or a terminal behind it.
     await js(`showNotice({app:'Codex',key:'demo',kind:'approval',ticket:'patch',

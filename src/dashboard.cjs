@@ -1,16 +1,29 @@
 'use strict';
-const {BrowserWindow,ipcMain}=require('electron');
+const {BrowserWindow,ipcMain,dialog,screen,shell}=require('electron');
 const path=require('node:path');
 const {pathToFileURL}=require('node:url');
 const {terminalLabel,showTerminal}=require('./terminal.cjs');
+const {followPointer}=require('./display.cjs');
+const {createAttachments}=require('./attachments.cjs');
+const {createComposer,threadIdentity}=require('./compose.cjs');
 
-function createDashboard({sessions,appearance,onReview,onSetup,reveal=showTerminal,platform=process.platform}) {
+function createDashboard({sessions,appearance,onReview,onSetup,openCodex,onDiscover,dir,vault,reveal=showTerminal,platform=process.platform}) {
   const file=path.join(__dirname,'../ui/dashboard.html');
-  let panel,info='';
+  const saved=openCodex && dir && sessions.canRename!==false
+    ? require('./draft-store.cjs').createDraftStore({dir,vault:vault||require('electron').safeStorage,platform}) : null;
+  let panel,info='',ready=false,pending,pendingConversation,draft,lastIdentity;
   const label=id=>platform==='darwin' && terminalLabel(sessions.target(id)) || '';
   function data() {
-    return {appearance:appearance.get(),info,
-      rows:sessions.snapshot().map(row=>({...row,terminal:label(row.id)}))};
+    return {appearance:appearance.get(),info,canCompose:!!openCodex,canDiscover:!!(openCodex && onDiscover),privateMode:sessions.canRename===false,
+      keepText:!!saved,savedCount:saved?.size||0,rows:sessions.snapshot().map(row=>{
+        const target=sessions.target(row.id);
+        const canChat=!!openCodex && target?.provider==='codex' && !!target.threadId;
+        const composable=canChat && !['approval','question'].includes(row.status);
+        const identity=canChat?threadIdentity(target.threadId):'';
+        return {...row,terminal:label(row.id),canChat,composable,identity,
+          hasDraft:!!(draft?.attachments.hasDraft(identity) || (canChat && saved?.has(draft?.client.draftKey(row.id)))),
+          ref:canChat?target.threadId.slice(-8):''};
+      })};
   }
   function refresh() {
     if (panel && !panel.isDestroyed()) panel.webContents.send('sessions-changed',data());
@@ -28,30 +41,209 @@ function createDashboard({sessions,appearance,onReview,onSetup,reveal=showTermin
       selected:'Pane selected. Bring its terminal window forward.'
     })[result] || 'Couldn’t bring that terminal forward. Check the original window.';
   }
-  function open(message='') {
+  async function discover() {
+    const current=draft;
+    if (!onDiscover || !current) return false;
+    if (!current.scan) current.scan=current.client.discover().then(threads=>{
+      if (current!==draft) return false;
+      onDiscover(threads);
+      return Array.isArray(threads);
+    }).finally(()=>{current.scan=null;});
+    return current.scan;
+  }
+  function open(message='',scan=true) {
     info=message;
     if (panel && !panel.isDestroyed()) {
       if (panel.isMinimized()) panel.restore();
+      followPointer(panel,screen);
       refresh();
       panel.show();
       panel.focus();
+      if (scan) void discover();
       return;
     }
+    const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     const next=panel=new BrowserWindow({
-      title:'Bindy — Sessions',width:612,height:614,minWidth:470,minHeight:380,show:false,
+      title:'Bindy — Sessions',width:Math.min(720,area.width-24),height:Math.min(780,area.height-24),
+      minWidth:470,minHeight:380,show:false,
       autoHideMenuBar:true,fullscreenable:false,
       webPreferences:{preload:path.join(__dirname,'dashboard-preload.cjs'),sandbox:true,
         contextIsolation:true,nodeIntegration:false,spellcheck:false,partition:'bindy-sessions'}
     });
+    ready=false;
+    followPointer(next,screen);
+    if (openCodex) {
+      const attachments=createAttachments();
+      draft={attachments,client:createComposer({openCodex,attachments,sessionTarget:sessions.target,
+        onDelta:payload=>{
+          if (next===panel && !next.isDestroyed()) next.webContents.send('conversation-delta',payload);
+        }})};
+      // Refresh only while a person is looking at the dashboard. Never
+      // poll a dormant menu-bar app or open an extra connection per row.
+      if (onDiscover) {
+        const probe=setInterval(()=>{
+          if (next===panel && next.isVisible() && !next.isMinimized()) void discover();
+        },30000);
+        probe.unref();
+        next.once('closed',()=>clearInterval(probe));
+      }
+    }
     next.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     next.webContents.on('will-navigate',e=>e.preventDefault());
     next.webContents.session.setPermissionRequestHandler((_w,_p,reply)=>reply(false));
+    if (process.platform==='darwin')
+      next.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true,skipTransformProcessType:true});
     next.once('ready-to-show',()=>{ if (panel===next) next.show(); });
-    next.once('closed',()=>{ if (panel===next) panel=null; });
+    next.once('closed',()=>{
+      if (panel!==next) return;
+      draft?.client.dispose();
+      draft?.attachments.dispose();
+      draft=pending=pendingConversation=panel=null;
+    });
     next.loadFile(file);
+    if (scan) void discover();
+  }
+  // All entry points share one draft. A slow picker or send cannot mutate
+  // another window's attachments after the original window has closed.
+  async function edit(action) {
+    const current=draft;
+    if (!current || current.busy) return {error:'Finish the current action before changing attachments.'};
+    current.busy=true;
+    try { return await action(current); }
+    catch (err) { return {error:err.message}; }
+    finally { current.busy=false; }
+  }
+  const add=sources=>edit(async ({attachments})=>({files:await attachments.add(sources)}));
+  async function compose({id,sources,text,error,textOnly}={}) {
+    if (!openCodex) return;
+    open('',false);
+    const current=draft;
+    const result=sources ? await add(sources) : {files:current.attachments.snapshot()};
+    if (current!==draft) return;
+    const request={...result,id,text,textOnly,added:!!sources,error:error||result.error};
+    if (ready) panel.webContents.send('compose-requested',request);
+    else if (!pending) pending=request;
+    else {
+      if (result.files) pending.files=result.files;
+      pending.error=error || result.error || 'Finish your first draft, then try again.';
+    }
+  }
+  function openConversation(id,view='chat',turnId) {
+    if (!openCodex) return;
+    open('',false);
+    const request={id,view,turnId};
+    if (ready) panel.webContents.send('conversation-requested',request);
+    else pendingConversation=request;
+  }
+  function decorate(destination,current) {
+    destination.hasDraft=current.attachments.hasDraft(destination.identity) ||
+      !!saved?.has(current.client.draftKey(destination.id));
+    destination.recent=destination.identity===lastIdentity;
   }
   const actions={
-    list:data,
+    list:()=>{
+      const composeRequest=pending,conversationRequest=pendingConversation;
+      pending=pendingConversation=null;
+      ready=true;
+      return {...data(),composeRequest,conversationRequest};
+    },
+    edit:request=>sessions.edit(request),
+    refresh:discover,
+    ...(openCodex && {
+      clearSaved:()=>edit(async current=>{
+        if (!saved?.size) return {ok:true};
+        const {response}=await dialog.showMessageBox(panel,{type:'warning',message:'Clear all text drafts saved for restart?',
+          detail:'Open messages and attachments in memory will stay in place.',buttons:['Cancel','Clear drafts'],cancelId:0,defaultId:0});
+        if (response!==1 || draft!==current) return {canceled:true};
+        saved.clear();
+        current.restoredKey=undefined;
+        refresh();
+        return {ok:true};
+      }),
+      destinations:async ()=>{
+        const current=draft;
+        const result=await current.client.destinations();
+        result.destinations?.forEach(d=>decorate(d,current));
+        result.destinations?.sort((a,b)=>Number(b.recent)-Number(a.recent));
+        return result;
+      },
+      conversation:async request=>{
+        const current=draft;
+        const result=await current.client.conversation(request);
+        if (result.destination) decorate(result.destination,current);
+        return result;
+      },
+      closeConversation:()=>draft.client.closeConversation(),
+      replyFile:request=>draft.client.replyFile(request,file=>shell.showItemInFolder(file)),
+      prepare:request=>edit(async current=>{
+        const {id,restore}=typeof request==='string'?{id:request}:request;
+        const result=await current.client.prepare(id);
+        if (!result.destination || draft!==current) return result;
+        current.identity=lastIdentity=result.destination.identity;
+        current.key=current.client.draftKey(id);
+        if (current.restoredKey!==current.key) current.restoredKey=undefined;
+        if (restore && current.attachments.hasDraft(current.identity)) {
+          result.restored=current.attachments.restore(current.identity);
+          refresh();
+        } else if (restore && saved?.has(current.key) && !current.attachments.snapshot().length) {
+          result.restored={text:saved.read(current.key),files:[],persistent:true};
+          current.restoredKey=current.key;
+        }
+        decorate(result.destination,current);
+        if (current.restoredKey && current.restoredKey===current.key) result.destination.hasDraft=false;
+        return result;
+      }),
+      saveDraft:({identity,text,ids,keep})=>edit(current=>{
+        if (!identity || current.identity!==identity) return {error:'Recheck the destination before saving.'};
+        if (saved?.has(current.key) && current.restoredKey!==current.key)
+          return {error:'Open the existing saved draft first.'};
+        if (keep===true) {
+          if (!saved || current.attachments.inputs(ids).length) return {error:'Only text drafts can be saved for restart.'};
+          saved.save(current.key,text);
+        } else {
+          current.attachments.save(identity,text,ids);
+          if (current.restoredKey) {
+            try {saved.remove(current.restoredKey);}
+            catch (error) {current.attachments.restore(identity);throw error;}
+          }
+        }
+        current.restoredKey=undefined;
+        current.identity=null;
+        current.client.discard();
+        refresh();
+        return {ok:true,persistent:keep===true};
+      }),
+      discard:()=>edit(current=>{
+        if (current.restoredKey) saved.remove(current.restoredKey);
+        current.restoredKey=undefined;
+        current.identity=null;
+        refresh();
+        return current.client.discard();
+      }),
+      send:request=>edit(async current=>{
+        const result=await current.client.send(request);
+        if (result.ok) {
+          if (current.restoredKey) {
+            try {saved.remove(current.restoredKey);}
+            catch {result.warning='Clear the saved draft manually. Do not resend.';}
+            current.restoredKey=undefined;
+            refresh();
+          }
+          current.identity=null;
+          if (draft===current) void discover();
+        }
+        return result;
+      }),
+      markup:({id,png})=>edit(({attachments})=>({files:attachments.replaceImage(id,png)})),
+      pick:()=>edit(async current=>{
+        const result=await dialog.showOpenDialog(panel,{title:'Attach to Codex session',
+          properties:['openFile','multiSelections','noResolveAliases']});
+        if (current!==draft || result.canceled) return {canceled:true};
+        return {files:await current.attachments.add(result.filePaths.map(path=>({path})))};
+      }),
+      drop:add,
+      remove:id=>edit(({attachments})=>({files:attachments.remove(id)}))
+    }),
     setup:()=>{onSetup();},
     jump,
     review:id=>{
@@ -72,6 +264,6 @@ function createDashboard({sessions,appearance,onReview,onSetup,reveal=showTermin
     for (const action of Object.keys(actions)) ipcMain.removeHandler('sessions-'+action);
     panel?.destroy();
   }
-  return {open,jump,refresh,dispose};
+  return {open,compose,openConversation,delta:payload=>draft?.client.delta(payload),jump,refresh,dispose};
 }
 module.exports={createDashboard};

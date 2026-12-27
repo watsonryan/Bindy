@@ -2,7 +2,7 @@ name: Demo
 on:
   push:
     branches: [main]
-    paths: ['ui/**', 'bin/preview.cjs', 'scripts/pages.cjs', 'docs/assets/icon.png', '.github/workflows/pages.yml']
+    paths: ['ui/**', 'package-lock.json', 'bin/preview.cjs', 'scripts/pages.cjs', 'docs/assets/icon.png', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - run: npm ci --omit=dev --ignore-scripts
       - run: npm run pages
       - uses: actions/upload-pages-artifact@v5
         with:

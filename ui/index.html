@@ -3,10 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>Bindy · CLI companion</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="review.css">
+  <link rel="stylesheet" href="gestures.css">
+  <link rel="stylesheet" href="../node_modules/katex/dist/katex.min.css">
+  <link rel="stylesheet" href="markdown.css">
 </head>
 <body>
   <aside id="preview" hidden>
@@ -23,6 +27,21 @@
     <div class="preview-actions">
       <button id="exampleQuestion">Question</button><button id="exampleApproval">Approval</button>
       <button id="exampleDone">Finished</button><button id="blank">Quick ask</button>
+    </div>
+    <div class="demo-character">
+      <select id="demoPersonality" aria-label="Personality">
+        <option value="professional">Professional</option><option value="friendly" selected>Friendly</option><option value="chaotic">Chaotic</option>
+      </select>
+      <select id="demoGesture" aria-label="Reaction">
+        <option value="dance">Victory dance</option><option value="adjust">Adjust glasses</option>
+        <option value="sleep">Power nap</option><option value="suspicious">Look around</option>
+        <option value="unwind">Unwind</option><option value="clean">Clean glasses</option>
+        <option value="peek">Peek</option><option value="slip">Glasses slip</option>
+        <option value="watch">Check watch</option><option value="tap">Tap foot</option>
+        <option value="scramble">Too many agents</option><option value="sweat">Wipe brow</option>
+        <option value="lean">Lean closer</option><option value="night">Night shift</option>
+      </select>
+      <button id="demoPlay">Preview</button>
     </div>
     <section class="terminal">
       <div class="termHead"><i></i><i></i><i></i><span id="termName"></span><button id="replayDemo">Reset</button></div>
@@ -70,6 +89,8 @@
           <div id="decisionArea" hidden></div>
           <div id="terminalHelp" role="status"></div>
           <div class="project-notifications" id="noticeTools" hidden>
+            <button class="notification-link" id="messageSession" hidden>Message session ↗</button>
+            <button class="notification-link" id="viewChanges" hidden>View changes ↗</button>
             <button class="notification-link" id="projectMute" hidden>Mute project</button>
             <button class="notification-link" id="seeSessions" hidden>View sessions ↗</button>
             <button class="notification-link" id="noticeHistory">History ↗</button>
@@ -87,10 +108,13 @@
         <div class="context">
           <button id="folder" title="Choose a trusted project"><svg viewBox="0 0 18 18"><path d="M1.5 5a1.5 1.5 0 0 1 1.5-1.5h4L9 6h6A1.5 1.5 0 0 1 16.5 7.5v6A1.5 1.5 0 0 1 15 15H3a1.5 1.5 0 0 1-1.5-1.5z"/></svg><span id="project">Attach project</span></button><button id="detach" title="Detach project and start a fresh chat" hidden>Detach</button>
           <span id="status" role="status">Ready</span>
+          <button id="quickHistory" aria-haspopup="dialog" aria-label="Quick ask history" title="Quick ask history" hidden>History</button>
         </div>
+        <small id="saveHint" hidden role="status"></small>
         <section id="welcome">
           <h1 id="greeting">It looks like you’re writing code.</h1>
           <p id="hint">Would you like a second pair of eyes?</p>
+          <button class="notification-link" id="chooseSession" hidden>Message an existing session ↗</button>
           <div id="suggestions">
             <button id="tryReplay" hidden>Ask about replay</button>
             <button id="sample" hidden>Try a failed test</button>
@@ -103,12 +127,15 @@
         </section>
         <section id="conversation" hidden>
           <div id="history" tabindex="0" aria-label="Conversation"></div>
-          <div class="answer-actions"><span id="session"></span><button id="copy">Copy reply</button></div>
+          <div class="answer-actions"><span id="session"></span><button id="expandReply" aria-haspopup="dialog">Expand</button><button id="copy">Copy reply</button></div>
         </section>
         <div id="error" role="alert" hidden></div>
         <div class="composer">
+          <div id="quickImages" aria-label="Images for this question"></div>
+          <div id="quickImageError" role="alert" hidden><span></span> <button id="quickIgnore">Continue without it</button></div>
           <textarea id="prompt" aria-label="Your question" placeholder="Ask about your code…" maxlength="50000" rows="2" spellcheck="false" autocomplete="off"></textarea>
           <div class="controls">
+            <button id="quickAttach" class="icon" hidden title="Attach image or paste a screenshot" aria-label="Attach images to Quick ask"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="m4 18 5-4 3 2 4-5 5 5"/></svg></button>
             <label class="select"><select id="agent" aria-label="CLI"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
             <label class="select model" hidden><select id="model" aria-label="Model"><option value="">Default</option></select></label>
             <label class="select mode"><select id="mode" aria-label="Permissions"><option value="read">Read only</option><option value="write">Edit once</option></select></label>
@@ -120,6 +147,7 @@
       </div>
       <svg class="tail" viewBox="0 0 46 35" aria-hidden="true"><path fill="var(--ink)" d="M4 2Q11 21 44 34Q31 19 35 2Z"/><path fill="var(--paper)" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round" d="M2 1Q8 19 40 30Q29 17 33 1"/></svg>
     </section>
+    <div id="quip" aria-hidden="true" hidden></div>
     <button id="buddy" aria-label="Toggle chat" title="Click to toggle chat · Drag to move">
       <svg viewBox="0 0 160 156" role="img" aria-label="A silver paperclip with round glasses">
         <defs>
@@ -134,29 +162,119 @@
           <g id="lens">
             <circle r="17" fill="var(--frames)" stroke="var(--ink)" stroke-width="2.6"/>
             <circle r="12.8" fill="#fffef1" stroke="var(--action)" stroke-width="1.6"/>
-            <g id="iris" stroke="none">
-              <ellipse cx="-2" cy="-1.7" rx="5.6" ry="8.3" fill="#17192d"/>
-              <circle cx="-3.6" cy="-5.6" r="2.1" fill="white"/>
-            </g>
             <path d="M-12 -9Q-8 -15 -2 -15" stroke="#b5e4ff" fill="none" stroke-width="1.8"/>
           </g>
+          <g id="pupil" stroke="none">
+            <ellipse cx="-2" cy="-1.7" rx="5.6" ry="8.3" fill="#17192d"/>
+            <circle cx="-3.6" cy="-5.6" r="2.1" fill="white"/>
+          </g>
+          <path id="glint" d="M0-11Q1-1 10 0Q1 1 0 11Q-1 1-10 0Q-1-1 0-11Z" fill="#ffdb58" stroke-width="1.9"/>
+          <clipPath id="doorway"><path d="M0 0H135V156H0Z"/></clipPath>
         </defs>
-        <ellipse cx="72" cy="147" rx="43" ry="5.5" fill="#101334" opacity=".19"/>
+        <ellipse id="floorShadow" cx="72" cy="147" rx="43" ry="5.5" fill="#101334" opacity=".19"/>
         <g stroke="var(--ink)" stroke-linejoin="round" stroke-linecap="round" stroke-width="3" fill="none">
-          <g id="body">
-            <g transform="rotate(13 79 80)">
-              <use href="#wire" stroke-width="12.6"/>
-              <use href="#wire" stroke="#61718c" stroke-width="8"/>
-              <use href="#wire" stroke="url(#steel)" stroke-width="6.6" transform="translate(-.35 -.65)"/>
-              <use href="#wire" stroke="white" stroke-opacity=".75" stroke-width="1.35" transform="translate(-1.4 -1.5)"/>
+          <g id="clipStage">
+            <g id="pose">
+              <g id="body">
+                <g transform="rotate(13 79 80)">
+                  <g id="coil">
+                    <use href="#wire" stroke-width="12.6"/>
+                    <use href="#wire" stroke="#61718c" stroke-width="8"/>
+                    <use href="#wire" stroke="url(#steel)" stroke-width="6.6" transform="translate(-.35 -.65)"/>
+                    <use href="#wire" stroke="white" stroke-opacity=".75" stroke-width="1.35" transform="translate(-1.4 -1.5)"/>
+                  </g>
+                  <g id="unspool" class="prop" display="none">
+                    <path stroke-width="12.6"/>
+                    <path stroke="#61718c" stroke-width="8"/>
+                    <path stroke="url(#steel)" stroke-width="6.6" transform="translate(-.35 -.65)"/>
+                    <path stroke="white" stroke-opacity=".75" stroke-width="1.35" transform="translate(-1.4 -1.5)"/>
+                  </g>
+                </g>
+                <g id="face" transform="rotate(-4 80 61)">
+                  <g id="unframed" class="prop" display="none">
+                    <path d="M52 55q6-7 13 0m27 0q6-7 13 0" stroke-width="4"/>
+                  </g>
+                  <g id="spectacles">
+                    <path d="M41 59l13-4M109 57l9-2M75 59Q80 54 85 59" stroke-width="6.5"/>
+                    <path d="M75 59Q80 54 85 59" stroke="var(--frames)" stroke-width="3"/>
+                    <use href="#lens" x="60" y="60"/><use href="#lens" x="100" y="60"/>
+                    <g id="eyes">
+                      <g id="iris"><use href="#pupil" x="60" y="60"/><use href="#pupil" x="100" y="60"/></g>
+                    </g>
+                    <path class="prop" display="none" id="lids" d="M52 59q8 9 16 0m24 0q8 9 16 0" stroke-width="3.6"/>
+                    <path class="prop" display="none" id="brows" d="M48 36q10-3 20 2m22 1q9-8 20-6" stroke-width="4"/>
+                  </g>
+                  <g id="mouth">
+                    <path id="smile" d="M72 82q7 10 15 0" stroke-width="3.6"/>
+                    <path id="oops" d="M74 85q6-5 12-1" stroke-width="3.5"/>
+                    <ellipse id="think" cx="81" cy="84" rx="3" ry="3.5" fill="var(--ink)"/>
+                  </g>
+                  <ellipse id="yawn" class="prop" display="none" cx="80" cy="86" rx="6" ry="8" fill="#702742"/>
+                  <g id="finger" class="prop" display="none">
+                    <path d="M116 104q15-5 18-21" stroke-width="6"/>
+                    <path d="M128 89q-9-4-12-16l-4-2q-7-3-3-8 3-3 10 1l7 5q4-5 7-1 6-2 6 4 8 3 1 14z" fill="#fffef1"/>
+                    <path d="M127 69l3 5m4-5 2 5" stroke-width="2"/>
+                    <path d="M126 88l15-5 2 7-15 5z" fill="var(--frames)"/>
+                  </g>
+                  <g id="cloth" class="prop" display="none">
+                    <path d="M45 87l34-8 6 28-4-1-3 4-5-1-3 4-5-1-4 4-8-2z" fill="#7edfd4"/>
+                    <path d="M51 90l22-5m-16 25 22-6" stroke="#178c86" stroke-width="2" stroke-dasharray="2 4"/>
+                    <path d="M62 119q-7-8-4-16 2-4 5-1l3 4 6-5q7-1 6 5 6 2 2 8-8 10-18 5" fill="#fffef1" stroke-width="2.6"/>
+                  </g>
+                </g>
+              </g>
+              <g id="cap" class="prop" display="none">
+                <path d="M54 30Q38 9 32 28C32 1 64-6 104 11q12 5 19 23Z" fill="var(--frames)"/>
+                <path d="M53 16l4 1 3-5 1 5 5 2-6 2-2 5-1-6zM87 9q-8 12 6 11-6 7-12 0-4-9 6-11" stroke="none" fill="#ffdb58"/>
+                <path d="M50 25q36-5 74 3 5 6-1 14-36-8-73-3-5-6 0-14Z" fill="#fffef1"/>
+                <circle cx="31" cy="28" r="8" fill="#fffef1"/>
+              </g>
             </g>
-            <g transform="rotate(-4 80 61)">
-              <path d="M41 59l13-4M109 57l9-2M75 59Q80 54 85 59" stroke-width="6.5"/>
-              <path d="M75 59Q80 54 85 59" stroke="var(--frames)" stroke-width="3"/>
-              <g id="eyes"><use href="#lens" x="60" y="60"/><use href="#lens" x="100" y="60"/></g>
-              <path id="smile" d="M72 82q7 10 15 0" stroke-width="3.6"/>
-              <path id="oops" d="M74 85q6-5 12-1" stroke-width="3.5"/>
-              <ellipse id="think" cx="81" cy="84" rx="3" ry="3.5" fill="var(--ink)"/>
+          </g>
+          <g id="door" class="prop" display="none">
+            <path d="M136 10v135" stroke-width="6"/>
+            <path d="M136 10v135" stroke-width="2.5" stroke="var(--frames)"/>
+            <path d="M132 98q-10 0-9-8 0-6 8-7 9-6 10 0 7 5 0 11Z" fill="#fffef1"/>
+            <path d="M136 83l-3 3m8 2-4 3" stroke-width="2"/>
+          </g>
+          <g id="clock" class="prop" display="none">
+            <path d="M15 126L54 93" stroke-width="13"/>
+            <path d="M15 126L54 93" stroke-width="8" stroke="var(--frames)"/>
+            <circle cx="34" cy="110" r="18" fill="#ffcb53"/>
+            <circle cx="34" cy="110" r="14" fill="#fffef1" stroke-width="2"/>
+            <path id="hands" d="M34 100v10l7 3"/>
+            <circle cx="34" cy="110" r="2" fill="var(--ink)" stroke="none"/>
+          </g>
+          <g id="shoe" class="prop" display="none">
+            <path d="M86 123q12-6 21 13" stroke-width="5"/>
+            <path d="M100 133l10-3q8-13 20 0l4 7q2 6-6 6h-25z" fill="var(--frames)"/>
+            <path d="M100 138h34v6h-34z" fill="#fffef1"/>
+            <path d="M113 128l4 4m2-6 4 4" stroke="white" stroke-width="2"/>
+          </g>
+          <path id="taps" class="prop" display="none" d="M140 135l8-5m-6 12h10m-13 4 5 4"/>
+          <g id="towel" class="prop" display="none">
+            <path d="M53 17q16 10 27 2l11 22q-12 8-30 1z" fill="#fffef1"/>
+            <path d="M60 34q12 5 23 0" stroke="var(--frames)" stroke-width="4"/>
+            <path d="M51 45q-3-8 3-8 6-8 11-4 7-2 8 5 6 1 0 8-15 12-22-1z" fill="#fffef1"/>
+          </g>
+          <path id="drop" class="prop" display="none" d="M124 42q-2 7-7 13-6 10 5 12 12 0 7-12z" fill="#85deff" stroke-width="2.4"/>
+          <g id="snores" class="prop" display="none" stroke-width="5">
+            <path d="M18 54h9l-9 10h9M8 30h14L8 44h14"/>
+            <path d="M18 54h9l-9 10h9M8 30h14L8 44h14" stroke="#fffef1" stroke-width="2"/>
+          </g>
+          <g id="spark" class="prop" display="none">
+            <use href="#glint" x="31" y="45"/><use href="#glint" x="129" y="72"/>
+          </g>
+          <path id="surprise" class="prop" display="none" d="M26 27l8 9M38 13l4 14M14 42l12 3" stroke-width="4.5"/>
+          <g id="rush" class="prop" display="none">
+            <path d="M12 60h14m-17 9h20m103-17h14m-16 10h20" stroke="#fffef1" stroke-width="6"/>
+            <path d="M12 60h14m-17 9h20m103-17h14m-16 10h20"/>
+          </g>
+          <g id="ribbons" class="prop" display="none" stroke-width="5">
+            <path d="M18 98l5-6m-4-36-8-4m14-27 3 9M137 86l7-8m-4-22 7 2" stroke="var(--frames)"/>
+            <path d="M21 72l-8 2m14-33 5-5M132 45l4 5m-9 61 8 3" stroke="#f66274"/>
+            <g fill="#ffcb53" stroke-width="2">
+              <circle cx="27" cy="114" r="4"/><circle cx="139" cy="20" r="4"/><circle cx="144" cy="98" r="4"/>
             </g>
           </g>
           <g id="ping" fill="#ffca40">
@@ -167,9 +285,38 @@
       </svg>
     </button>
   </main>
+  <dialog id="reader" aria-labelledby="readerTitle">
+    <div class="reader-actions">
+      <strong id="readerTitle">Quick ask</strong>
+      <button id="readerCopy">Copy reply</button>
+      <button id="closeReader" title="Close (Escape)" autofocus>Close</button>
+    </div>
+    <div id="readerBody" tabindex="0"></div>
+  </dialog>
+  <dialog id="savedChats" aria-labelledby="savedHeading">
+    <div class="saved-head">
+      <h2 id="savedHeading">Quick ask history</h2>
+      <button id="closeSaved" autofocus>Close</button>
+    </div>
+    <label class="save-switch"><input type="checkbox" id="keepChats" aria-describedby="saveInfo"> Keep chats after restart</label>
+    <p id="saveInfo">Encrypt up to 12 Codex or Claude chats and text drafts on this device. Images stay in memory. Restored chats start with fresh model context.</p>
+    <p id="saveError" role="alert" hidden></p>
+    <div id="savedRows"></div>
+    <button id="clearChats" hidden>Clear saved chats…</button>
+    <div id="confirmErase" hidden>
+      <p id="eraseInfo"></p>
+      <button id="keepSaved">Cancel</button>
+      <button id="eraseSaved">Erase</button>
+    </div>
+  </dialog>
+  <script src="personality.js"></script>
   <script src="appearance.js"></script>
   <script src="inbox.js"></script>
   <script src="models.js"></script>
+  <!-- bundled math -->
+  <script src="markdown.js"></script>
+  <script src="figures.js"></script>
+  <script src="review.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

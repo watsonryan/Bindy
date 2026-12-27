@@ -2,10 +2,20 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Bindy — Sessions</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="markup.css">
+  <link rel="stylesheet" href="../node_modules/katex/dist/katex.min.css">
+  <link rel="stylesheet" href="markdown.css">
+  <link rel="stylesheet" href="conversation.css">
+  <script defer src="markup.js"></script>
+  <script defer src="composer.js"></script>
+  <script defer src="../node_modules/katex/dist/katex.min.js"></script>
+  <script defer src="markdown.js"></script>
+  <script defer src="figures.js"></script>
+  <script defer src="conversation.js"></script>
   <script defer src="dashboard.js"></script>
 </head>
 <body>
@@ -18,14 +28,87 @@
       </svg>
       <h1>Sessions</h1>
       <input type="search" id="search" placeholder="Find a project or agent" aria-label="Find a project or agent">
+      <button id="compose" class="primary" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 11v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7M10 14l1-4 8-8 3 3-8 8z"/>
+        </svg>
+        Send to session
+      </button>
     </div>
     <nav aria-label="Filter sessions">
       <button data-filter="all">All</button><button data-filter="waiting">Needs you</button>
+      <button data-filter="check" hidden>Check</button>
       <button data-filter="working">Working</button><button data-filter="finished">Finished</button>
+      <button data-filter="idle" hidden>Idle</button>
+      <button data-filter="saved" hidden>Saved</button>
     </nav>
     <p id="info" role="status" hidden></p>
   </header>
   <main id="rows" aria-label="Sessions"></main>
-  <footer><span id="summary"></span><button id="setup">Set up alerts ↗</button></footer>
+  <footer><span id="summary"></span><button id="clearSaved" hidden>Clear saved drafts</button><button id="refreshSessions" hidden>Refresh</button><button id="setup">Set up alerts ↗</button></footer>
+  <dialog id="renameSession" aria-labelledby="renameHeading">
+    <h2 id="renameHeading">Name this session</h2>
+    <p id="renameDetail"></p>
+    <input type="text" maxlength="80" id="renameText" aria-label="Session name" spellcheck="false" autocomplete="off">
+    <small>Names and pins stay on this computer. Leave blank to restore the original name.</small>
+    <p id="renameError" role="alert" hidden></p>
+    <div>
+      <button id="cancelRename">Cancel</button>
+      <button class="primary" id="saveName">Save</button>
+    </div>
+  </dialog>
+  <dialog id="composer" aria-labelledby="composeHeading">
+    <div class="composeBar">
+      <h2 id="composeHeading">Send to session</h2>
+      <span>Codex</span>
+    </div>
+    <div class="composeBody">
+      <section id="chooser" aria-label="Choose a Codex session">
+        <div class="chooseControls">
+          <input type="search" id="destinationSearch" placeholder="Find a Codex session" aria-label="Find a Codex session">
+          <button id="refreshDestinations">Refresh</button>
+        </div>
+        <div id="destinations"></div>
+      </section>
+      <section id="selectedDestination" aria-label="Selected Codex session" hidden>
+        <div class="destinationCard">
+          <div id="destination"></div>
+          <button id="changeDestination">Change</button>
+        </div>
+        <p id="deliveryHint" role="status"></p>
+      </section>
+      <div class="editor">
+        <textarea id="composeText" rows="5" aria-label="Instructions" aria-describedby="textLimit"
+          placeholder="What should Codex do next?" spellcheck="false"></textarea>
+        <ul id="attachments" aria-label="Attachments"></ul>
+        <div class="attachBar">
+          <button id="attachFiles">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m20 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7L8 17a2 2 0 0 1-2.8-2.8L14 5.5"/>
+            </svg>
+            Attach
+          </button>
+          <span id="attachHint">Drop files or paste a screenshot</span>
+          <span id="textLimit" role="status" hidden></span>
+        </div>
+      </div>
+    </div>
+    <div class="composeFoot">
+      <div id="attachmentFailure" role="alert" hidden><span></span> <button id="ignoreFailure">Continue without it</button></div>
+      <div id="composeError" role="alert" hidden></div>
+      <label id="keepTextRow" hidden><input type="checkbox" id="keepText"> Keep after restart <small>Encrypted text only</small></label>
+      <div id="composeActions">
+        <button id="cancelCompose">Cancel</button>
+        <button id="recheckDestination" hidden>Recheck session</button>
+        <button id="sendMessage" class="primary" disabled><span id="sendLabel">Send</span><kbd id="sendKey"></kbd></button>
+      </div>
+      <div id="discardPrompt" hidden>
+        <span>Discard this draft?</span>
+        <button id="keepEditing">Keep editing</button>
+        <button id="discardDraft">Discard</button>
+      </div>
+    </div>
+  </dialog>
+  <div id="dropOverlay" hidden>Drop files to attach</div>
 </body>
 </html>

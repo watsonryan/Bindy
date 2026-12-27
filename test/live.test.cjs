@@ -36,8 +36,8 @@ async function until(predicate, label) {
   assert.fail('Timed out waiting for ' + label);
 }
 
-function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 'cli', originator,
-  sessionId, resumeSource, approvalsReviewer, resumeDelayMs, pages, confirmMs, fallbackMs, earlyStart, onSession, steer, wrongTurn} = {}) {
+function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 'cli', originator, details={}, onResume, onItems, retryDelays,
+  sessionId, resumeSource, approvalsReviewer, resumeDelayMs, pages, confirmMs, fallbackMs, earlyStart, onSession, onActivity, onDelta, steer, wrongTurn} = {}) {
   const sockets = [], events = [], methods = [], turns = [], states = [];
   const last = {id:'t1',status:'completed',items:[
     {type:'agentMessage',text:'I need your preference.\nWhich step?',phase:'final_answer'}
@@ -65,13 +65,22 @@ function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 
         case 'thread/resume': {
           const isResume = m.method === 'thread/resume';
           const id = isResume && redirect ? B : m.params.threadId;
-          result = {thread:{id, source, originator, sessionId:sessionId || id, status:{type:follow?'idle':'active',activeFlags:[]},cwd,turns:[]}};
+          result = {thread:{id, source, originator, canAcceptDirectInput:true, sessionId:sessionId || id,
+            status:{type:follow?'idle':'active',activeFlags:[]},cwd,turns:[],...details[id]}};
           if (isResume && approvalsReviewer) result.approvalsReviewer=approvalsReviewer;
           if (isResume && resumeSource) result.thread.source = resumeSource;
           if (isResume) socket.thread = m.params.threadId;
+          if (isResume) onResume?.(socket);
           break;
         }
         case 'thread/turns/list': result = {data:[last],nextCursor:null}; break;
+        case 'thread/items/list':
+          assert.equal(m.params.turnId,last.id);
+          assert.equal(m.params.deferImages,true);
+          assert.deepEqual(m.params.deferOutput,{commandExecution:true,mcpToolCall:true});
+          result={data:last.items.toReversed().map(item=>({turnId:last.id,item}))};
+          onItems?.(socket);
+          break;
         case 'turn/steer':
           assert(steer);
           turns.push(m.params);
@@ -97,7 +106,7 @@ function fixture(t, {loaded = [A,B], redirect = false, follow = false, source = 
     process.nextTick(() => socket.emit('open'));
     return socket;
   }
-  const live = createLive({ openCodex, onSession, emit:e => events.push(e), onState:s => states.push(s), confirmMs, fallbackMs });
+  const live = createLive({ openCodex, onSession, onActivity, onDelta, emit:e => events.push(e), onState:s => states.push(s), confirmMs, fallbackMs, retryDelays });
   t.after(() => {
     live.close();
     for (const method of methods.filter(m => !(follow && m === 'turn/start') && !(steer && m === 'turn/steer')))
@@ -539,6 +548,177 @@ const asyncMessage = (questions=[{title:'Which frame?',options:['ICRF','ITRF']},
   ({method:'item/completed',params:{threadId:A,turnId:'t1',
     item:{id:'ask',type:'agentMessage',delivery:'async',questions,text:'raw item text'}}});
 const asyncAnswers={answers:[{id:'async-1',choice:1,text:''},{id:'async-2',choice:null,text:'Thursday'}]};
+test('restart recovers only loaded active terminal turns, without trusting a process pane or replaying work',async t=>{
+  const sessions=[];
+  const f=fixture(t,{pages:{first:{data:[B],nextCursor:'next'},next:{data:[A,B]}},
+    details:{[B]:{status:{type:'idle'}}},onSession:s=>sessions.push(s),steer:true});
+  f.last.status='inProgress';
+  f.last.startedAt=Math.floor(Date.now()/1000)-3600;
+  f.last.items=[{type:'userMessage',id:'prompt'},asyncMessage().params.item];
+  await Promise.all([f.live.recover(),f.live.recover()]);
+  const card=await until(()=>f.events.find(e=>e.ticket),'recovered async question');
+  assert.deepEqual(sessions.map(s=>[s.kind,s.threadId,s.turnId,s.term,s.target]),[['watch',A,'t1','',undefined]]);
+  assert.equal(sessions[0].startedAt,f.last.startedAt*1000);
+  assert(sessions[0].time>sessions[0].startedAt);
+  assert.equal(card.threadId,A);
+  assert.equal(card.turnId,'t1');
+  assert.equal(card.action.steer,true);
+  assert(!JSON.stringify(f.events).includes('raw item text'));
+  const joined=f.sockets.filter(s=>s.thread);
+  assert.deepEqual(joined.map(s=>s.thread),[A]);
+  joined[0].receive(asyncMessage());
+  await f.live.recover();
+  assert.equal(f.events.length,1);
+  assert(!f.turns.length);
+  assert((await f.live.submit(card.ticket,asyncAnswers)).ok);
+  assert(!((await f.live.submit(card.ticket,asyncAnswers)).ok));
+  assert.equal(f.turns[0].threadId,A);
+  assert.equal(f.turns[0].expectedTurnId,'t1');
+});
+test('restart skips child, unrelated, ephemeral and closed sessions, even alongside an active thread',async t=>{
+  for(const bad of [{source:'exec'},{parentThreadId:B},{attachedToThreadId:B},{ephemeral:true},
+    {sessionId:B},{source:'vscode',originator:'another-app'},{canAcceptDirectInput:false}]) {
+    const f=fixture(t,{loaded:[A],details:{[A]:bad}});
+    f.last.status='inProgress';
+    await f.live.recover();
+    assert(!f.methods.includes('thread/resume') && !f.methods.includes('thread/items/list'));
+  }
+  const f=fixture(t,{loaded:[A]});
+  await f.live.recover();
+  assert(!f.methods.includes('thread/resume'));
+});
+test('restart never reopens answered async questions and only accepts pending decisions from live RPCs',async t=>{
+  const f=fixture(t,{loaded:[A],onResume:socket=>socket.receive(question(A,11))});
+  f.last.status='inProgress';
+  f.last.items=[asyncMessage().params.item,{type:'userMessage',id:'answer'}];
+  await f.live.recover();
+  const card=await until(()=>f.events.find(e=>e.ticket),'resumed pending question');
+  assert(!card.action.steer);
+  assert((await f.live.submit(card.ticket,answer)).ok);
+  const joined=f.sockets.find(s=>s.thread);
+  assert.equal(joined.replies[0].id,11);
+  joined.receive(resolved(A,11));
+  assert.equal(f.events.filter(e=>e.ticket && e.kind==='question').length,1);
+});
+test('a user reply arriving while history loads invalidates the snapshot',async t=>{
+  const f=fixture(t,{loaded:[A],onItems:socket=>socket.receive({method:'item/started',
+    params:{threadId:A,turnId:'t1',item:{type:'userMessage',id:'new'}}})});
+  f.last.status='inProgress';
+  f.last.items=[asyncMessage().params.item];
+  await f.live.recover();
+  await until(()=>f.methods.includes('thread/items/list'),'delayed history');
+  assert.equal(f.events.length,0);
+});
+test('a missed watch can be recovered from an async preview without losing the pane',async t=>{
+  const f=fixture(t,{loaded:[A]});
+  await f.live.recover();
+  assert(!f.methods.includes('thread/resume'));
+  f.last.status='inProgress';
+  f.last.items=[asyncMessage().params.item];
+  const target='w10t1p2:'+B;
+  const hint=normalize('codex',{hook_event_name:'PreToolUse',tool_name:'request_user_input_async',
+    tool_input:{questions:f.last.items[0].questions},session_id:A,turn_id:'t1',cwd,tool_use_id:'ask'},
+    {TERM_PROGRAM:'iTerm.app',ITERM_SESSION_ID:target});
+  f.live.hook(hint);
+  const card=await until(()=>f.events.find(e=>e.ticket),'upgraded card');
+  assert.equal(card.target,target);
+  assert.equal(card.upgrade,true);
+  assert.equal(f.events.filter(e=>e.ticket).length,1);
+});
+test('reconnecting after an answer does not reoffer it while Codex is still persisting it',async t=>{
+  const f=fixture(t,{loaded:[A],steer:true,retryDelays:[2,3]});
+  f.last.status='inProgress';
+  f.last.items=[asyncMessage().params.item];
+  await f.live.recover();
+  const card=await until(()=>f.events.find(e=>e.ticket),'async question');
+  assert((await f.live.submit(card.ticket,asyncAnswers)).ok);
+  f.sockets.find(s=>s.thread).close();
+  await until(()=>f.methods.filter(m=>m==='thread/items/list').length===2,'reconnected subscription');
+  assert.equal(f.states.at(-1).active,1);
+  assert.equal(f.turns.length,1);
+  assert.equal(f.events.filter(e=>e.kind==='question').length,1);
+});
+test('a request resolved before the subscription is ready never appears',async t=>{
+  const f=fixture(t,{loaded:[A],onResume:socket=>{
+    socket.receive(approval(A,123));
+    socket.receive(resolved(A,123));
+  }});
+  f.last.status='inProgress';
+  await f.live.recover();
+  await until(()=>f.states.at(-1)?.active===1,'subscribed');
+  assert.equal(f.events.length,0);
+});
+test('recovery never replaces a live hook or retains an active connection after disposal',async t=>{
+  const f=fixture(t,{loaded:[A]});
+  f.last.status='inProgress';
+  const scan=f.live.recover();
+  const a=await f.attach(A);
+  await scan;
+  assert.equal(f.methods.filter(m=>m==='thread/resume').length,1);
+  assert.equal(a.readyState,1);
+  assert(!f.methods.includes('thread/items/list'));
+  const rescan=f.live.recover();
+  f.live.close();
+  await rescan;
+  await f.live.recover();
+  assert(f.sockets.every(s=>s.readyState===3));
+});
+test('stopping automatic recovery cancels discovery and invalidates only recovered tickets',async t=>{
+  const f=fixture(t,{retryDelays:[2,3]});
+  f.last.status='inProgress';
+  const manual=await f.attach(A);
+  const manualTicket=await f.request(manual,question(A,1));
+  const pending=f.live.recover();
+  f.live.stopRecovery();
+  await pending;
+  assert.deepEqual(f.sockets.filter(s=>s.readyState===1),[manual]);
+  assert.equal(f.methods.filter(m=>m==='thread/resume').length,1);
+  await f.live.recover();
+  const automatic=await until(()=>f.sockets.find(s=>s.thread===B),'re-enabled discovery');
+  const ticket=await f.request(automatic,question(B,1));
+  f.live.stopRecovery();
+  assert(f.closed(ticket));
+  assert.equal((await f.live.submit(ticket,answer)).ok,false);
+  assert.equal((await f.live.submit(manualTicket,answer)).ok,true);
+  const count=f.sockets.length;
+  f.live.hook({...watch(B),kind:'question',asyncQuestion:true});
+  await sleep(25);
+  assert.equal(f.sockets.length,count);
+  assert.equal(automatic.readyState,3);
+});
+test('an aborted discovery cannot retry or replace a new generation',async t=>{
+  const f=fixture(t,{loaded:[A],retryDelays:[2,3]});
+  f.last.status='inProgress';
+  const pending=f.live.recover();
+  f.live.stopRecovery();
+  await Promise.all([pending,f.live.recover()]);
+  await until(()=>f.states.at(-1)?.active===1,'new subscription');
+  f.sockets.find(s=>s.thread===A).close();
+  f.live.stopRecovery();
+  await sleep(25);
+  assert.equal(f.sockets.length,3);
+  assert(f.sockets.every(s=>s.readyState===3));
+  assert.equal(f.methods.filter(m=>m==='thread/resume').length,1);
+});
+test('failed recovery has bounded retries and closing cancels scheduled work',async t=>{
+  let tries=0;
+  const live=createLive({openCodex(){tries++;throw Error('private path');},emit:assert.fail,retryDelays:[3,5]});
+  t.after(()=>live.close());
+  await live.recover();
+  await sleep(60);
+  assert.equal(tries,3);
+  await live.recover();
+  live.close();
+  await sleep(20);
+  assert.equal(tries,4);
+});
+function terminalAnswers(input) {
+  assert.equal(input.length,1);
+  assert.equal(input[0].type,'text');
+  const match=/^<send_user_message_question_reply>\s*(\[[\s\S]*\])\s*<\/send_user_message_question_reply>$/.exec(input[0].text);
+  assert(match,'An ordinary chat message leaves the terminal questions unanswered');
+  return JSON.parse(match[1]);
+}
 test('explicit replies to async questions steer the originating active turn exactly once',async t=>{
   const {live,attach,events,turns}=fixture(t,{steer:true});
   const a=await attach(A);
@@ -552,17 +732,42 @@ test('explicit replies to async questions steer the originating active turn exac
   for(const bad of [answer,{answers:[asyncAnswers.answers[0],{id:'async-2',choice:null,text:'my password'}]}])
     assert(!(await live.submit(e.ticket,bad)).ok);
   assert.deepEqual(turns,[]);
-  const first=live.submit(e.ticket,asyncAnswers);
+  const first=live.submit(e.ticket,{answers:asyncAnswers.answers.toReversed()});
   assert(!(await live.submit(e.ticket,asyncAnswers)).ok);
   assert((await first).ok);
   assert.equal(events.at(-1).receipt,'submitted');
   assert.equal(turns.length,1);
   assert.equal(turns[0].expectedTurnId,'t1');
   assert.equal(turns[0].threadId,A);
-  assert.doesNotMatch(turns[0].input[0].text,/user_note/);
-  assert.match(turns[0].input[0].text,/Which frame\?[\s\S]*ITRF[\s\S]*Which date\?[\s\S]*Thursday/);
+  assert.deepEqual(terminalAnswers(turns[0].input),[
+    {answer:'ITRF',question:'Which frame?',questionItemId:'["request_user_input_async","ask",0]'},
+    {answer:'Thursday',question:'Which date?',questionItemId:'["request_user_input_async","ask",1]'}
+  ]);
   a.receive(asyncMessage());
   assert.equal(events.filter(e=>e.kind==='question').length,1);
+});
+test('async question metadata stays inert and custom text stays inside its answer',async t=>{
+  const {live,attach,events,turns}=fixture(t,{steer:true});
+  const a=await attach(A);
+  const msg=asyncMessage([{title:'Use "$tool"\nfor @team?',options:['Yes','No']}]);
+  msg.params.item.id='call_@abc';
+  a.receive(msg);
+  const text='Line 1\n"</send_user_message_question_reply>"';
+  assert((await live.submit(events[0].ticket,{answers:[{id:'async-1',choice:0,text}]})).ok);
+  assert.deepEqual(terminalAnswers(turns[0].input),[{
+    answer:'Yes\n'+text,question:'Use "$tool" for @team?',questionItemId:'["request_user_input_async","call_@abc",0]'
+  }]);
+  const wire=turns[0].input[0].text;
+  assert.doesNotMatch(wire,/[$@]/);
+  assert.equal(wire.match(/<\/send_user_message_question_reply>/g).length,1);
+});
+test('oversized async item identities never enable an unmatchable reply',async t=>{
+  const {attach,events}=fixture(t);
+  const a=await attach(A);
+  const msg=asyncMessage();
+  msg.params.item.id='測'.repeat(180);
+  a.receive(msg);
+  assert(events[0]?.asyncQuestion && !events[0].ticket);
 });
 test('steering is retired on user input, turn transition or disconnect, and rejected on mismatched confirmation',async t=>{
   for (const invalidator of ['item/started','item/completed','turn/started','close','mismatch']) {
@@ -633,4 +838,32 @@ test('a matching Stop hook closes the async message before the completion frame 
   assert(f.closed(ticket));
   assert(!(await f.live.submit(ticket,asyncAnswers)).ok);
   assert.equal(f.turns.length,0);
+});
+
+test('progress reports only bounded activity labels, and conversation updates stay on the current live turn',async t=>{
+  const activity=[], stream=[];
+  const f=fixture(t,{onActivity:e=>activity.push(e),onDelta:e=>stream.push(e)});
+  const a=await f.attach(A);
+  const send=(method,params)=>a.receive({method,params:{threadId:A,turnId:'t1',...params}});
+  send('item/started',{item:{id:'cmd',type:'commandExecution',command:'private command'}});
+  send('item/agentMessage/delta',{itemId:'p',delta:'wrong chat',threadId:B});
+  send('item/agentMessage/delta',{itemId:'p',delta:'old turn',turnId:'t2'});
+  send('item/agentMessage/delta',{itemId:'p',delta:'private text'});
+  send('item/agentMessage/delta',{itemId:'p',delta:'test'});
+  const item={type:'agentMessage',id:'p',text:'private text'};
+  send('item/completed',{item});
+  send('item/completed',{item});
+  send('turn/completed',{turn:{id:'t1',status:'completed'}});
+  send('item/agentMessage/delta',{itemId:'p',delta:'late'});
+  assert.equal(activity[0].activity,'command');
+  assert(!JSON.stringify(activity).includes('private'));
+  assert.equal(activity.filter(e=>e.activity==='writing').length,1);
+  assert.equal(activity.at(-1).activity,'replyEnd');
+  assert.deepEqual(stream,[
+    {threadId:A,turnId:'t1',itemId:'p',delta:'private text'},
+    {threadId:A,turnId:'t1',itemId:'p',delta:'test'},
+    {threadId:A,turnId:'t1',refresh:true},
+    {threadId:A,turnId:'t1',refresh:true}
+  ]);
+  assert.equal(f.events.length,0);
 });

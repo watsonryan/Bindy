@@ -10,6 +10,7 @@ const { execFileSync } = require('node:child_process');
 const { setTimeout: sleep } = require('node:timers/promises');
 const root = path.resolve(__dirname, '..');
 const pkg = require('../package.json');
+const { releaseInfo } = require('./release-info.cjs');
 const read = file => fs.readFileSync(file, 'utf8');
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
@@ -18,19 +19,28 @@ function inspect(dir, env) {
     { cwd:dir, env, encoding:'utf8', timeout:60000 }).trim();
   const arch = process.env.BINDY_ARCH || process.arch;
   assert(['arm64','x64'].includes(arch));
-  const name = 'Bindy-' + pkg.version + '-mac-' + arch + '.zip';
-  const zip = path.join(root, 'dist', name);
-  assert.equal(read(zip + '.sha256').trim(), digest(zip) + '  ' + name);
+  const {archive:name,file:zip,feed} = releaseInfo(path.join(root,'dist'),pkg.version,arch);
   // Include shell metacharacters in the installation path for generated hooks.
   const install = path.join(dir, "Tester's Apps");
   run('/usr/bin/ditto', ['-x', '-k', zip, install]);
   const bundle = path.join(install,'Bindy.app');
   run('/usr/bin/codesign', ['--verify','--strict','--deep',bundle]);
+  if (feed) run('/usr/bin/xcrun',['stapler','validate',bundle]);
   const contents = path.join(bundle,'Contents');
   const resources = path.join(contents,'Resources');
   const app = path.join(resources,'app');
-  for (const file of ['src/dashboard.cjs','src/dashboard-preload.cjs','ui/dashboard.html','ui/dashboard.js',
-    'ui/dashboard.css','src/terminal-window.js','src/vscode-bridge/extension.cjs',
+  const math = 'node_modules/katex/dist';
+  const fonts = fs.readdirSync(path.join(root,math,'fonts')).filter(f=>/\.(?:woff2?|ttf)$/.test(f));
+  assert(fonts.includes('KaTeX_Main-Regular.woff2'));
+  for (const file of ['src/main.cjs','src/preload.cjs','src/dashboard.cjs','src/dashboard-preload.cjs',
+    'src/quick-history.cjs','src/test-question.cjs','src/codex-client.cjs','src/live.cjs','src/notifications.cjs',
+    'src/compose.cjs','src/attachments.cjs','ui/composer.js','ui/dashboard.html','ui/dashboard.js','ui/dashboard.css',
+    'src/draft-store.cjs','src/session-prefs.cjs','src/sessions.cjs','src/runner.cjs','src/workspace.cjs',
+    'src/conversation.cjs','src/capture.cjs','src/return-focus.cjs','src/updates.cjs','src/display.cjs',
+    'ui/markup.js','ui/markup.css','ui/conversation.js','ui/conversation.css','ui/review.js','ui/review.css',
+    'ui/index.html','ui/app.js','ui/markdown.js','ui/markdown.css','ui/figures.js','src/figure-files.cjs','src/reply-files.cjs',
+    math+'/katex.min.js',math+'/katex.min.css',...fonts.map(f=>math+'/fonts/'+f),
+    'src/terminal-window.js','src/vscode-bridge/extension.cjs',
     ...['approval','done','question','failed'].map(k=>'src/tones/'+k+'.wav')]) {
     assert.equal(digest(path.join(app,file)),digest(path.join(root,file)),file);
   }
@@ -50,10 +60,13 @@ function inspect(dir, env) {
   assert.equal(digest(path.join(resources,info.CFBundleIconFile)), digest(path.join(root,'build/Bindy.icns')));
   for (const [file,source] of [
     ['app/LICENSE','LICENSE'], ['app/node_modules/ws/LICENSE','node_modules/ws/LICENSE'],
+    ['app/node_modules/katex/LICENSE','node_modules/katex/LICENSE'],
     ['LICENSE.electron','node_modules/electron/dist/LICENSE'],
     ['LICENSES.chromium.html','node_modules/electron/dist/LICENSES.chromium.html']
   ]) assert.equal(digest(path.join(resources,file)), digest(path.join(root,source)), file);
-  assert.equal(JSON.parse(read(path.join(app,'package.json'))).version, pkg.version);
+  const packaged=JSON.parse(read(path.join(app,'package.json')));
+  assert.equal(packaged.version,pkg.version);
+  assert.equal(packaged.bindyNativeUpdates,!!feed,'Native updates require the matching notarized feed.');
   assert.deepEqual(fs.readdirSync(app).sort(), ['LICENSE','bin','node_modules','package.json','src','ui']);
   console.log(name + ' checksum, signature, identifiers, architecture, icon and licenses passed.');
   return app;

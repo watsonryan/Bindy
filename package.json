@@ -1,7 +1,7 @@
 {
   "name": "bindy-desktop",
   "productName": "Bindy",
-  "version": "0.7.0-beta.1",
+  "version": "0.8.0-beta.1",
   "private": true,
   "description": "A desktop paperclip for Codex and Claude Code questions, approvals and Quick ask.",
   "main": "src/main.cjs",
@@ -12,7 +12,7 @@
     "bindy": "./bin/bindy"
   },
   "scripts": {
-    "start": "electron .",
+    "start": "node bin/menu-runtime.cjs",
     "test": "node --test test/*.test.cjs",
     "test:desktop": "node test/desktop.cjs",
     "doctor": "node bin/doctor.cjs",
@@ -23,28 +23,37 @@
     "test:codex": "node test/codex-discovery.cjs && node test/codex-thread.cjs",
     "test:interactive": "node test/interactive.cjs",
     "preview": "node bin/preview.cjs",
+    "test:personality": "node test/personality.cjs",
     "test:preview": "npm run preview && node test/preview.cjs",
     "test:native": "node test/native.cjs",
     "test:shared": "node test/shared.cjs",
     "test:replies": "node test/replies.cjs",
     "test:steer": "node test/replies.cjs --steer",
+    "test:send": "node test/send.cjs",
     "test:approvals": "node test/replies.cjs --approvals",
     "test:claude": "node test/claude-desktop.cjs",
+    "test:claude:images": "node test/claude-images.cjs",
     "benchmark:memory": "node test/memory.cjs",
+    "benchmark:figures": "node test/benchmark-figures.cjs",
     "test:sleep": "node test/sleep.cjs",
     "test:idle": "node test/native.cjs --idle",
     "test:dashboard": "node test/dashboard.cjs",
+    "test:markup": "node test/markup.cjs",
     "test:settings": "node test/settings.cjs",
+    "test:quick-history": "node test/quick-history.cjs",
+    "test:recovery": "node test/replies.cjs --steer --recover && node test/replies.cjs --recover",
     "build:mac": "node scripts/package.mjs",
     "test:mac": "node scripts/test-mac.cjs",
+    "test:mac:verify": "node test/mac-verify.cjs",
     "pages": "npm run preview && node scripts/pages.cjs",
-    "check": "npm test && npm run test:desktop && npm run test:resident && npm run test:sleep && npm run test:interactive && npm run test:dashboard && npm run test:settings && npm run test:claude && npm run test:preview"
+    "check": "npm test && npm run test:desktop && npm run test:resident && npm run test:sleep && npm run test:interactive && npm run test:dashboard && npm run test:markup && npm run test:settings && npm run test:quick-history && npm run test:claude && npm run test:personality && npm run test:preview"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",
     "electron": "45.8.2"
   },
   "dependencies": {
+    "katex": "0.19.4",
     "ws": "8.23.4"
   },
   "license": "MIT",

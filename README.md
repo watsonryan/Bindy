@@ -2,36 +2,42 @@
 
 Bindy keeps track of your AI coding sessions, tells you when you're needed, and takes you straight back to the right terminal.
 
-A desktop paperclip for **Codex and Claude Code**. See what’s running across projects, answer supported questions, and review approvals without hunting through terminal tabs.
+A desktop paperclip for **Codex and Claude Code**. Review questions and approvals across projects. With a connected **Codex** terminal you can also send screenshots, read live replies and inspect changes without leaving the app you’re testing.
 
 [Try the interactive demo](https://watsonryan.github.io/Bindy/) · [User guide](docs/guide.md) · [Claude Code setup](docs/claude.md) · [MIT license](LICENSE)
 
 [![Bindy showing a terminal question and a command review](docs/assets/bindy.gif)](https://watsonryan.github.io/Bindy/)
 
-[Download the interactive demo](https://github.com/watsonryan/Bindy/releases/download/v0.7.0-beta.1/Bindy-Interactive.html) or open [ui/index.html](ui/index.html) in a local checkout. Switch between the two simulated terminals while drafting a reply. The demo uses scripted conversations and runs no commands.
+[Download the interactive demo](https://github.com/watsonryan/Bindy/releases/download/v0.8.0-beta.1/Bindy-Interactive.html) or open [ui/index.html](ui/index.html) in a local checkout. Switch between the two simulated terminals while drafting a reply. The demo uses scripted conversations and runs no commands.
 
 ## Find the session that needs you
 
-Press **⌘⇧B** for Sessions. Choose **Needs you** to review pending requests, or press **⌘⇧Enter** to jump to the latest one. On Linux, use Ctrl in place of ⌘ to open Sessions. [Customize the shortcuts](docs/guide.md#keyboard-shortcuts).
+Press **⌘⇧B** for Sessions. Pin or rename a chat to find it after a restart. The **Check** filter shows chats that have gone quiet or lost contact. Press **⌘⌥B** to [review decisions](docs/guide.md#review-decisions) one at a time, or **⌘⇧Enter** to jump to the latest request. On Linux, use Ctrl for ⌘ and Alt for ⌥. [Customize the shortcuts](docs/guide.md#keyboard-shortcuts).
 
 <img src="docs/assets/sessions.png" width="612" alt="Sessions dashboard with example Codex and Claude Code projects, a question, an approval, a working turn and a finished turn">
 
 ## Everyday use
 
+- **[Send to session](docs/guide.md#send-to-session).** Drop a screenshot onto Bindy, mark the problem with an arrow and add “Fix this alignment.” Choose a working or idle Codex chat, then click **Send**. A receipt shows the destination and what Codex accepted. You can also save an encrypted text draft for later.
+- **[Capture from any app](docs/guide.md#capture-and-mark-up).** On macOS, press **⌘⌥4** to select a screen region or **⌘⇧S** to bring selected text into a draft. You can also paste or attach a file.
+- **[Read the reply and check the patch](docs/guide.md#read-a-chat-and-review-changes).** Choose **View changes** on a completion to inspect recorded edits. **Review Git changes** also catches uncommitted shell edits in that folder. Highlight a hunk and choose **Give feedback** to draft a follow-up for that chat.
 - **Two terminals, one folder.** Click the bell to choose a session by name and short ID. Each pending question keeps its own draft.
 - **Return to your terminal.** Bindy supports iTerm2 across full-screen macOS Spaces, Terminal, Ghostty, WezTerm, tmux and VS Code. [Check which destinations support exact selection](docs/terminals.md).
-- **Answer in the popup.** Choose an option or type your own reply. **Send reply** answers a live request. **Send to active turn** sends a chat message for a verified Codex question. [How replies work](docs/guide.md#replying-to-a-question).
+- **Answer in the popup.** Choose an option or type your own reply. Bindy matches each answer to the original question, even when Codex asks several at once. [How replies work](docs/guide.md#replying-to-a-question).
 - **Skip pop-ups while you’re there.** In [Settings → Notifications](docs/guide.md#notifications), turn on **Silence alerts for the focused pane**. You can ask for a reminder when you leave, group finished tasks, skip short completions and set a separate sound for each alert type.
 - **Review before approving.** Inspect commands, working directories, permissions and available patches. Cards marked **Terminal only** need an answer in the CLI.
-- **Quick ask.** Press **⌘⇧Space** on macOS or **Ctrl+Shift+Space** on Linux for a separate conversation with your installed CLI.
+- **Quick ask.** Press **⌘⇧Space** on macOS or **Ctrl+Shift+Space** on Linux for a separate conversation with your installed CLI. Paste a screenshot into the open chat and ask about it. [Expand wide equations or copy the original Markdown](docs/guide.md#reading-and-copying-replies).
+- **Choose a personality.** Try Professional, Friendly or Chaotic in [Settings → General](docs/guide.md#personality). Preview a gesture or leave the paperclip visible to discover the rarer ones.
 - **Pause alerts.** Snooze pop-ups for 15 minutes to 4 hours or turn on Do Not Disturb. [Notification history](docs/guide.md#notifications) shows missed alerts and lets you mute a noisy project.
 - **Hide when idle.** Keep Bindy in the menu bar and release the hidden window between alerts. Press the shortcut to bring back a Quick ask draft.
 
 ## macOS beta
 
+**New in 0.8** — Send work to existing Codex chats, review patches, zoom in on [local figures](docs/guide.md#view-a-local-figure) and recover active Codex terminals when Bindy restarts. To find out why an alert appeared or stayed quiet, open **Settings → Notifications** and try **Ask test question**. To save Quick ask text and drafts, enable [Keep chats after restart](docs/guide.md#restore-quick-ask-chats).
+
 The Homebrew package targets **Apple silicon on macOS 13 or later**. This beta has an ad-hoc signature only and lacks Apple notarization. If macOS blocks the package, leave its protections enabled and use the [source instructions](docs/guide.md#from-source) or wait for a notarized release.
 
-Install from the [Homebrew tap](https://github.com/watsonryan/homebrew-bindy) or download the [Apple silicon prerelease](https://github.com/watsonryan/Bindy/releases/tag/v0.7.0-beta.1).
+Install from the [Homebrew tap](https://github.com/watsonryan/homebrew-bindy) or download the [Apple silicon prerelease](https://github.com/watsonryan/Bindy/releases/tag/v0.8.0-beta.1).
 
 Review the [cask](https://github.com/watsonryan/homebrew-bindy/blob/main/Casks/bindy.rb) first. If you trust it, use the following commands. On older Homebrew versions without `brew trust`, omit the middle line.
 

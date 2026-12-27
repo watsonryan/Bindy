@@ -49,6 +49,27 @@ function fixture(t, provider, script) {
   };
 }
 
+const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+test('Codex reads images on fresh and resumed prompts, then removes temporary copies',async t=>{
+  const fx=fixture(t,'codex',
+    "const args=process.argv; const file=args[args.indexOf('--image')+1];"+
+    "if(!args.includes('--image') || fs.readFileSync(file,'base64')!=='"+image.split(',')[1]+"' || (fs.statSync(file).mode&0o077))process.exit(1);"+
+    "emit({type:'item.completed',item:{type:'agent_message',text:'Seen'}});emit({type:'turn.completed'});");
+  for (const session of [null,id]) {
+    assert.equal((await fx.start({images:[image],session}).done).text,'Seen');
+    const args=fx.args();
+    assert.equal(args.includes(id),!!session);
+    assert(!fs.existsSync(args[args.indexOf('--image')+1]));
+  }
+});
+test('Claude receives image blocks over stdin and custom commands decline images',async t=>{
+  const fx=fixture(t,'claude',
+    "const content=JSON.parse(input).message.content;"+
+    "if(content[0].source.data!=='"+image.split(',')[1]+"' || content[0].source.media_type!=='image/png' || content[1].text!=="+JSON.stringify(prompt)+" || !process.argv.includes('--input-format')) process.exit(1);"+
+    "emit({type:'result',result:'Seen'});");
+  assert.equal((await fx.start({images:[image]}).done).text,'Seen');
+  assert.throws(()=>fx.start({provider:'custom',custom:'/bin/echo',images:[image]}),/image/i);
+});
 test('Codex streams progress and resumes the specific thread with an explicit sandbox', async t => {
   const fx = fixture(t, 'codex', `
     emit({ type: 'thread.started', thread_id: '${id}' });

@@ -1,0 +1,31 @@
+.recipientNote {font-size:11px;white-space:nowrap;font-weight:600;color:var(--accent)}
+#saveDraft {color:var(--accent)}
+#composeActions {flex-wrap:wrap}
+.attachment .editImage {display:grid;place-items:center;gap:2px;color:var(--accent);font-size:11px;
+  width:auto;height:auto;white-space:nowrap;border-radius:4px}
+#markup {width:calc(100% - 24px);height:calc(100% - 24px);padding:0;overflow:auto;border:1px solid var(--edge);
+  border-radius:14px;color:var(--ink);background:var(--card);box-shadow:0 14px 48px #0c0f1e33}
+#markup[open] {display:flex;flex-direction:column}
+#markup::backdrop {background:#10132494}
+.markupBar,.markupTools,.markupActions {display:flex;align-items:center;padding:10px 14px;gap:6px;flex-wrap:wrap}
+.markupBar {background:var(--paper);border-bottom:1px solid var(--line);justify-content:space-between}
+#markupZoom,#markupUndo {color:var(--accent)}
+#markupUndo {margin-right:auto}
+.markupTools button {color:var(--muted);padding:5px 10px}
+.markupTools button[aria-pressed=true] {color:var(--accent);background:var(--selected)}
+.markupTools button::before {display:inline-block;color:currentColor;font-size:15px;margin-right:5px}
+[data-tool=arrow]::before {content:"↗"}
+[data-tool=box]::before {content:"▭"}
+[data-tool=label]::before {content:"T"}
+[data-tool=redact]::before {content:"■"}
+#markupLabel {margin:0 14px 10px;width:auto}
+.markupStage {display:flex;overflow:auto;flex:1;min-height:84px;background:#22252c;overscroll-behavior:contain}
+#markupCanvas {display:block;flex:none;max-width:100%;max-height:100%;margin:auto;touch-action:none;cursor:crosshair}
+.fullSize #markupCanvas {max-width:none;max-height:none}
+.markupHint,.markupError {margin:9px 14px 0;font-size:12px;color:var(--muted)}
+.markupError {color:var(--danger)}
+.markupError:empty {display:none}
+@media(max-height:470px) {
+  .markupBar,.markupTools,.markupActions {padding-block:4px}
+  .markupHint,.markupError {margin-top:5px}
+}

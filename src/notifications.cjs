@@ -5,11 +5,16 @@ const { createHash, randomUUID } = require('node:crypto');
 const { clean } = require('./events.cjs');
 const { safeText } = require('./decisions.cjs');
 const { privateDir } = require('./pipe.cjs');
+const { canTarget } = require('./terminal.cjs');
 
 const validId = id => typeof id === 'string' && /^[a-f0-9]{16}$/.test(id);
 const maxMuted = 128;
 const delays = [0,5,10,30,60];
 const soundKinds = ['done','question','approval','failed'];
+// Renderer acknowledgments carry only an opaque history id and a known state.
+const outcomes = new Set(['shown','grouped','chat','pinned','inbox','review','duplicate',
+  'reminder','reminderQueued','failed','restored']);
+const ticketHash = ticket => createHash('sha256').update(ticket).digest('hex');
 const validVolume = n=>Number.isInteger(n) && n>=0 && n<=100;
 function options(prefs={}) {
   return {
@@ -60,6 +65,7 @@ function fingerprint(event) {
 function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
   const file = path.join(dir,'notifications.json');
   const history = new Map();
+  const tickets = new WeakMap();
   let prefs = load(file), timer;
   function schedule() {
     clearTimeout(timer);
@@ -83,24 +89,50 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
       history:Array.from(history.values(), e=>({...e})).reverse()
     };
   }
-  function muted(event) {
-    return prefs.dnd || prefs.until>Date.now() || prefs.muted.some(m=>m.id===event.projectId);
+  function pauseReason(event) {
+    if (prefs.dnd) return 'dnd';
+    if (prefs.until>Date.now()) return 'snooze';
+    return prefs.muted.some(m=>m.id===event.projectId)?'muted':'';
   }
   function brief(event) {
     return event.kind==='done' && !event.failed && !event.ticket && !event.receipt &&
       Number.isFinite(event.durationMs) && event.durationMs>=0 && event.durationMs < prefs.minimumSeconds*1000;
   }
   function shouldCheckFocus(event) {
-    return !privateMode && prefs.quietFocused && ['approval','question','done'].includes(event?.kind) && !muted(event) && !brief(event);
+    return !privateMode && !event?.localTest && prefs.quietFocused && ['approval','question','done'].includes(event?.kind) && !pauseReason(event) && !brief(event);
+  }
+  function outcome(id,value) {
+    if (!id || !outcomes.has(value)) return;
+    const entry=[...history.values()].find(e=>e.id===id);
+    if (!entry || entry.outcome===value) return;
+    const reminder=value==='reminder' || value==='reminderQueued';
+    if (reminder ? !entry.focused : entry.silenced) return;
+    // A duplicate or a later reload must not undo the original confirmation.
+    if (entry.outcome!=='unconfirmed' && ['duplicate','restored'].includes(value)) return;
+    entry.outcome=value;
+    onChange();
   }
   function record(event,focused=false) {
     if (!['approval','question','done','closed'].includes(event?.kind)) return false;
     const quietPane=focused===true && shouldCheckFocus(event);
     const short=brief(event);
-    const silenced=quietPane || short || muted(event);
-    if (event.kind==='closed') return silenced;
+    const cause=pauseReason(event) || (short?'short':quietPane?'focused':'');
+    const silenced=!!cause;
+    const hash=typeof event.ticket==='string' && event.ticket ? ticketHash(event.ticket) : null;
+    if (event.kind==='closed') {
+      if (hash && event.receipt==='uncertain') {
+        const entry=[...history.values()].find(e=>tickets.get(e)===hash);
+        if (entry) { entry.uncertain=true; onChange(); }
+      }
+      return silenced;
+    }
     const key=fingerprint(event);
-    if (history.has(key)) return silenced;
+    const previous=history.get(key);
+    if (previous) {
+      event.noticeId=previous.id;
+      if (hash) tickets.set(previous,hash);
+      return silenced;
+    }
     const project=privateMode ? '' : path.basename(clean(event.project,42));
     const projectId=project && validId(event.projectId) ? event.projectId : '';
     const app=privateMode ? (event.provider==='codex' ? 'Codex' : event.provider==='claude' ? 'Claude Code' : 'Agent')
@@ -108,8 +140,17 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
     const text=privateMode || event.kind==='approval' || !safeText(event.text,4096) ? '' : clean(event.text,208);
     const time=Number.isSafeInteger(event.time) && event.time>0 && event.time<=8640000000000000
       ? event.time : Date.now();
-    history.set(key,{id:randomUUID(),projectId,project,app,kind:event.kind,time,text,silenced,
-      ...(quietPane && {focused:true}),...(short && {short:true}),...(event.failed && {failed:true})});
+    const entry={id:randomUUID(),projectId,project,app,kind:event.kind,time,text,silenced,
+      cause,outcome:silenced?'suppressed':'unconfirmed',
+      ...(cause==='snooze' && {until:prefs.until}),...(quietPane && {focused:true}),
+      ...(short && {short:true}),...(event.failed && {failed:true}),
+      ...(prefs.minimumSeconds && {minimumSeconds:prefs.minimumSeconds,
+        knownDuration:Number.isFinite(event.durationMs) && event.durationMs>=0}),
+      ...(!silenced && shouldCheckFocus(event) && {focus:canTarget(event)?'unconfirmed':'unavailable'}),
+      ...(event.localTest && {localTest:true})};
+    event.noticeId=entry.id;
+    if (hash) tickets.set(entry,hash);
+    history.set(key,entry);
     if (history.size>50) history.delete(history.keys().next().value);
     onChange();
     return silenced;
@@ -175,7 +216,7 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
     onChange();
     return snapshot();
   }
-  return {snapshot,shouldCheckFocus,record,change,options:()=>options(prefs),dispose:()=>clearTimeout(timer)};
+  return {snapshot,shouldCheckFocus,record,outcome,change,options:()=>options(prefs),dispose:()=>clearTimeout(timer)};
 }
 
 module.exports = {createNotifications};

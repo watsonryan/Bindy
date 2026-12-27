@@ -2,11 +2,13 @@
 
 Bindy keeps track of your AI coding sessions, tells you when you're needed, and takes you straight back to the right terminal. A terminal alert belongs to the session that raised it. **Quick ask** starts a separate conversation.
 
-[Try the demo](https://watsonryan.github.io/Bindy/) · [Installation](#install-or-upgrade) · [Codex alerts](#check-codex) · [Multiple terminals](#working-with-multiple-terminals) · [Shortcuts](#keyboard-shortcuts) · [Quick ask](#choose-a-quick-ask-model) · [Notifications](#notifications) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
+[Try the demo](https://watsonryan.github.io/Bindy/) · [Installation](#install-or-upgrade) · [Codex alerts](#check-codex) · [Review decisions](#review-decisions) · [Send to session](#send-to-session) · [Chat and changes](#read-a-chat-and-review-changes) · [Multiple terminals](#working-with-multiple-terminals) · [Shortcuts](#keyboard-shortcuts) · [Quick ask](#choose-a-quick-ask-model) · [Notifications](#notifications) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
 
 ## Try the offline demo
 
 Open `ui/index.html` from a local checkout, or run `npm run preview` and open `dist/Bindy-Interactive.html`. The generated file works on its own. Draft an answer to **Orbit replay**, switch to **Build checks** in the simulated terminal, then send. Check which transcript changed. Try **Approval**, **Finished** and **Quick ask**. The demo uses scripted replies and runs no commands.
+
+Select a personality and a gesture above the demo terminal. Choose **Preview** to try them without waiting for a real event. In the offline demo, try asking “What is Bindy?” in Quick ask to see a formatted sample answer.
 
 ## Install or upgrade
 
@@ -109,11 +111,101 @@ Codex replies need a terminal connected to the [shared app server](https://githu
 Open the question card in the popup or choose **Sessions → Needs you → Review**. Check the project and chat, then pick an option or enter a custom response where offered. Quick ask always opens a separate conversation.
 
 - **Send reply** answers a pending request. Bindy checks the original thread and request before sending.
-- **Send to active turn** appears when Codex sends a supported asynchronous question over a verified live connection. Bindy sends the question and your answer together as an ordinary chat message using [turn steering](https://developers.openai.com/codex/app-server/). The destination includes the original thread and active turn. A terminal question may still be visible after your message is accepted.
+- **Send to active turn** answers questions while Codex keeps working. Bindy sends your answers together to the original thread and turn. Each answer includes its question ID so [Codex can clear the matching questions](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/chatwidget/replay.rs#L782-L796) from the terminal.
 - **Start new turn** is for a possible question at the end of an idle, verified Codex conversation. It starts another model turn.
-- **Terminal only** means Bindy has a preview, the connection is missing, or the prompt cannot be handled safely in the popup. Use the terminal button. After a Bindy restart, send your next prompt in the terminal to reestablish the connection.
+- **Terminal only** means Bindy has a preview, the connection is missing, or the prompt cannot be handled safely in the popup. Use the terminal button if available.
 
 If you see a delivery warning, check the terminal before sending again. Bindy never retries your response automatically.
+
+### Automatic reconnection
+
+With all four Codex hooks trusted and interactive replies enabled, Bindy checks the shared local Codex server at startup and after wake. It can rejoin active terminal chats and recover pending questions without another prompt. If you just trusted hooks, open **Setup → Check again**. Use **Sessions** to find idle chats that are still loaded.
+
+Bindy checks up to 128 loaded threads and keeps up to 16 live connections. It verifies the current turn and checks the latest 32 items for unanswered follow-up questions after the last user input. It never recreates an approval from an old transcript. Exact pane navigation and focused-pane silence need a fresh hook with the pane ID. A terminal using a separate server may remain disconnected.
+
+## Review decisions
+
+Press **⌘⌥B** on macOS or **Ctrl+Alt+B** on Linux, or choose **Review decisions…** from the glasses menu. Bindy collects pending questions and approval requests from the inbox. Each card identifies its session. New requests join the end of the queue.
+
+| Key | Action |
+| --- | --- |
+| J / K | Next / previous request |
+| Enter | Open the current request or activate a focused button |
+| R | Focus the answer on a supported question |
+| S | Skip for this pass. **Review skipped** brings these requests back. |
+| T | Show the original terminal when available |
+| Esc | Leave review. On macOS, Bindy tries to return to the previous app if Bindy still has focus. |
+
+While typing a reply, use Tab to move out of the field before using the letter shortcuts. Skipping leaves the request pending. To approve, open the request, inspect the details and use the approval button. Check the scope before selecting **Confirm once** or **Confirm for turn**. For **Terminal only**, answer in the original CLI.
+
+## Send to session
+
+Send a screenshot, log or follow-up to an existing **Codex** chat while you keep testing your app. Use [Bindy from source](#from-source) with the [local shared Codex server](#troubleshooting).
+
+1. Open **Sessions → Send to session** or choose **Message** on a session row. You can also drop files on the paperclip, the Sessions window or the macOS menu bar glasses.
+2. Check the project, chat title and last eight characters of the thread ID. **Working** adds instructions to the active turn. **Idle** starts a new turn in the same chat. The chat keeps its current permissions.
+3. Paste a screenshot, click **Attach** or type a message. Check each attachment label, then click **Send** or press **⌘Enter** on macOS or **Ctrl+Enter** on Linux. Dropping a file only opens a draft.
+
+<img src="assets/send-to-session.png" width="612" alt="Send to session showing the active Settings redesign chat, its short ID, a log and a screenshot ready for review">
+
+The picker lists top-level terminal chats that Codex has loaded and allows to receive input, even if Bindy missed their hooks. **Last used** suggests the most recently selected chat. Verify the short ID before sending, especially when two sessions share a folder. If a chat is missing, open it in Codex and click **Refresh**. For a pending question or approval, use **Needs you → Review**. Sending a message never grants approval. Claude Code supports [alerts and optional review](claude.md).
+
+### Capture and mark up
+
+On macOS, start from the app you’re testing. Both shortcuts open a draft for review.
+
+- **⌘⌥4** opens the system screenshot picker. Drag over the problem or press **Esc** to cancel. If capture fails, check screen recording access in **System Settings → Privacy & Security** or paste a screenshot into Sessions.
+- **⌘⇧S** brings the highlighted text from the focused app into a draft. Bindy requests only the selection through macOS Accessibility and skips secure fields. This needs **Privacy & Security → Accessibility** and an app that exposes selected text. You can always paste instead. If you use this shortcut for **Save As**, [change it or turn it off](#keyboard-shortcuts).
+
+In Sessions on either platform, click **Mark up** on an image. Use **Arrow**, **Rectangle** or **Text** to point out the issue. Draw a **Redact** box over private pixels. Check the result at **100%**, then choose **Apply**. Bindy replaces the draft attachment with a flattened PNG and leaves your original file untouched. Check the image and any text or files for private details before sending.
+
+The [Mac verification guide](mac-verification.md) includes a local practice window for the picker, selected text, displays and full-screen Spaces. Sending is disabled there.
+
+### What gets sent
+
+You can type up to 8,192 characters and add up to five files per message. Bindy rejects selections that include folders or symbolic links.
+
+| Attachment label | What Codex receives |
+| --- | --- |
+| **Image** | PNG or JPEG data, up to 8 MiB total. Each image can have up to 24 megapixels and 16,384 pixels per side. Paste screenshots as PNG. |
+| **Text contents** | The filename and UTF-8 text as it was when attached, up to 64 KiB total. |
+| **Local path only** | The full path for other binary files or text that exceeds the remaining budget. Codex may read the file later if its permissions allow. |
+
+If a file fails to attach, sending pauses. Retry it or explicitly continue with the attachments shown. After sending, check the receipt for the destination and counts of images, text files and path references. **Text only** means the message included no attachments. A receipt confirms that Codex accepted the request. The model may still be working on it or unable to read a referenced file.
+
+### Switch sessions without losing a draft
+
+Choose a destination, then **Save draft** to set aside your text and attachments before switching chats. Bindy holds up to eight saved drafts in memory, one per chat. To restore one, open **Send to session** with an empty draft and select a chat marked **Draft**. Starting with a new attachment or selected text keeps a previously saved draft separate.
+
+For text without attachments, check **Keep after restart** before choosing **Save draft**. Bindy can save up to eight encrypted text drafts using your operating system’s secure storage. If it’s unavailable, uncheck the box to save in memory. To restore the last saved text, start with an empty draft and select the same connected chat. Sending or discarding that restored draft removes the saved copy. **Clear saved drafts** clears all copies on disk after confirmation.
+
+**Change** lets you choose a different destination for the current message. **Cancel** or **Esc** asks before discarding it. Closing Sessions or quitting Bindy clears drafts in memory, including all attachments. Only text you explicitly saved for restart survives. Save again to keep later edits.
+
+Bindy checks the chat, folder and turn again before sending. If they changed, use **Recheck session** and review the destination. A simultaneous prompt in an idle terminal can start a turn just before your message arrives. If delivery is uncertain, check that terminal before resending. Bindy never retries automatically.
+
+## Read a chat and review changes
+
+In **Sessions**, choose **Open chat** on a Codex row. The original terminal chat must still be loaded on the [shared app server](#troubleshooting). Bindy reads the six most recent turns on demand, up to 48 items each. Public replies can stream while Bindy has a live connection. Click **Refresh** to check for newer messages. Markdown, code, tables and math use the [Quick ask renderer](#reading-and-copying-replies). Attachments appear as labels. Long or sensitive items can be omitted.
+
+Choose **Follow up** to draft instructions for that chat. If Codex is waiting for a decision, open **Needs you → Review** or use the terminal. **Quick ask** always has its own conversation.
+
+### View a local figure
+
+In **Sessions → Open chat** and **Quick ask**, a reply like `![Residuals](plots/residuals.png)` displays the plot inline. Click the plot to enlarge it. Click a detail to zoom in around that point, or choose **100%** and scroll. **Fit** shows the whole image again. Press Esc to return to the chat. PDF and ZIP links reveal the file in Finder or your Linux file manager.
+
+Bindy accepts absolute and relative paths inside the chat’s working folder. For Quick ask, choose **Attach project** before asking about a project figure. Bindy displays local PNG and JPEG files up to 8 MiB and 24 megapixels each. Missing or unsupported images keep their paths visible. Remote images, links through symlinks, and files outside the project stay unloaded. **Copy reply** preserves the original Markdown.
+
+### Review a patch
+
+1. Choose **View changes** on a Codex completion to review that specific turn, or **Changes** on a row to see the latest turn. Use the turn picker to go back. If a requested turn is outside the recent window, check the original terminal.
+2. Expand a file to inspect its patches. When available, the summary shows duration, lines added and removed, and the number of tests Codex reported passing. Bindy does not run the tests.
+3. Optionally highlight lines and click **Give feedback**. The draft includes the filename and up to 1,200 selected characters. Edit the draft and verify the destination before pressing **Send**.
+
+The turn view shows completed edits that Codex attributed to that turn. Counts include repeated edits to the same file. **0 observed files** can mean the agent used shell commands instead.
+
+For a second view, choose **Changes → Review Git changes**. Bindy checks the chat’s current folder and lists staged and unstaged changes separately. Expand a tracked file to read its diff. Untracked files appear by name only. The same file can appear twice if you edited it again after staging it.
+
+This view can include your edits and work from other sessions. It cannot attribute changes to a turn. Already committed or reverted work, ignored files, conflicts and submodule changes can be absent. Large lists and patches are limited. For the full picture, check Git in the terminal.
 
 ## Keyboard shortcuts
 
@@ -122,6 +214,9 @@ If you see a delivery warning, check the terminal before sending again. Bindy ne
 | **Quick ask** | ⌘⇧Space | Ctrl+Shift+Space | Open an independent chat. |
 | **Jump to latest request** | ⌘⇧Enter | Ctrl+Shift+Enter | Find the newest pending question or approval. |
 | **Sessions…** | ⌘⇧B | Ctrl+Shift+B | See active and recent coding sessions. |
+| **Review decisions…** | ⌘⌥B | Ctrl+Alt+B | Work through pending questions and approvals. |
+| **Capture screenshot…** | ⌘⌥4 | — | Select a screen region to attach. |
+| **Send selected text…** | ⌘⇧S | — | Start a draft with the current selection. |
 
 Open **Settings → General** and click the key combination beside an action to change it. Hold Command, Control or Option on macOS, or Ctrl or Alt on Linux, and press a letter, digit, Enter or Space. You can add Shift. Escape cancels recording. Choose **Off** to release a shortcut, **Set keys** to record another or **↺** to restore the default. The glasses menu still works with shortcuts off.
 
@@ -129,7 +224,20 @@ If a combination is unavailable, Bindy keeps the previous working one. A conflic
 
 ## Working with multiple terminals
 
-Open **Sessions…** and search for a project or agent. Select **Needs you** to see questions and approvals, then choose **Review** on a row to open that request. Filter by **Working** or **Finished** to check progress. Bindy builds this list from events received while it runs. Durations, file counts and test results appear when available. Bindy keeps up to 64 sessions in memory and clears them when you quit. After 30 minutes with no updates, an unconfirmed working session becomes **Unknown** and unanswered previews expire from this list. Live requests remain until they close.
+Open **Sessions…** and search for a project or agent. Select **Needs you** to see questions and approvals, then choose **Review** on a row. **Pin** keeps a session at the top of its group. **Rename** sets a short label in Bindy. The terminal chat title stays unchanged. Pins and names survive restarts. **Saved** lists sessions waiting to reconnect. Bindy waits for fresh session information before offering actions for them.
+
+Filter by **Working** or **Finished** to see elapsed time and recent activity. **Check** collects sessions that might need attention without sending extra pop-ups.
+
+| Status | What to check |
+| --- | --- |
+| **Possibly stalled** | No activity for ten minutes. A long command may still be running. |
+| **Possibly abandoned** | No activity or confirmation of work for 30 minutes. Check whether the terminal closed. |
+| **Monitor offline** | Bindy couldn’t reach the local Codex server. The agent may still be working. |
+| **Not listed** | A previously listed session was missing from a successful refresh. Check the original terminal. |
+
+Bindy looks up working and idle Codex terminal chats on the local shared server when you open **Sessions**, click **Refresh**, and every 30 seconds while the window is visible. It requests metadata only, skips child agents and chats waiting on decisions, and leaves your existing alerts alone. Select **Idle** to find a chat you can continue. The terminal button appears when an event identifies the original pane.
+
+Durations, file counts and reported test results appear when available. Bindy keeps up to 64 sessions in memory. Unanswered previews expire after 30 minutes without updates. Live requests remain until they close.
 
 **Jump to latest request** tries to bring forward the terminal with the newest pending question or approval. If there’s no pending request or Bindy can’t confirm the destination, it opens **Sessions** with an explanation. Jumping never sends an answer or approval.
 
@@ -163,11 +271,45 @@ A resolved request may have been handled elsewhere. A finished turn does not pro
 2. Select a provider. Open **CLI default** to choose a model. Bindy gets the Codex list from your installed CLI. Use **Refresh models…** after switching accounts. Claude Code offers Sonnet, Opus and Haiku aliases. Availability depends on your CLI and account.
 3. Enter sends a prompt. Shift+Enter inserts a newline. Escape folds the bubble and keeps your draft. Press **+** to start a fresh chat.
 
+For an image question, paste a screenshot, choose the image button or drop images **inside the open Quick ask chat**. Dropping onto the paperclip opens **Send to session** instead. Check the thumbnails and click one to remove it. With no text, Bindy asks for a description. Codex and Claude Code accept up to five PNG or JPEG images totaling 8 MiB. Choose a model that supports images. Custom commands accept text only.
+
 Bindy saves model choices per provider in `~/.bindy/models.json`. A selected model is passed with `--model` on each Quick ask turn. **CLI default** leaves the choice to the CLI. Resumed sessions can retain earlier settings. Changing models within a provider keeps the conversation. Switching provider or project starts a new chat. This does not change the original terminal’s model.
 
 Quick ask starts in `~/.bindy/quick`. Codex requests a read-only shell sandbox by default. Attach a trusted project and confirm **Edit once** to request workspace write access for a single turn. Claude Code uses restricted mode with Read, Glob and Grep. CLI extensions can have their own access. Stopping a turn cannot undo changes. A custom executable set with `BINDY_CLI=/absolute/path` reads a prompt on stdin and returns text on stdout. It runs with your account permissions after confirmation.
 
+### Restore Quick ask chats
+
+In **Quick ask → History**, turn on **Keep chats after restart** to save draft text and previous Codex or Claude Code conversations. This is off by default. Open Quick ask after a restart to restore the latest chat, or select an earlier one from History. For project chats, attach the same project first.
+
+The transcript is for you to read. The next question starts with fresh model context, so include any details the model needs. Reattach images before sending. Bindy stores up to 12 chats and 2 MiB of text in total, with a limit of 80 exchanges and 512 KiB per chat. Older chats drop off as the archive fills.
+
+**Clear saved chats** also clears the open chat. Turning off history deletes saved copies and leaves the open chat in memory. Bindy needs a working OS keychain or keyring to save history. Private mode skips the archive.
+
+### Reading and copying replies
+
+Quick ask formats bold, italics, headings, lists, quotes, simple tables and code as the response arrives. [Local figures](#view-a-local-figure) appear when the reply finishes. Code stays literal, web links are readable text and remote images in replies never load. Very long answers fall back to plain text to keep the window responsive.
+
+Bindy uses local KaTeX to display inline math in `\(...\)` or `$...$` and separate equations in `\[...\]` or `$$...$$`. Choose **Expand** to read a wide equation. **Copy reply** preserves the original Markdown and TeX. Unsupported expressions stay readable as source text.
+
+## Personality
+
+Choose **Settings → General → Appearance → Personality**. Click **Preview** to try a reaction. Click again to cycle through more. If you hide Bindy when idle, Preview briefly shows the paperclip and leaves your preference unchanged.
+
+| Mode | What you’ll see |
+| --- | --- |
+| Professional | An occasional blink and straightforward alerts |
+| Friendly | Expressions, rare idle antics and an occasional joke |
+| Chaotic | More frequent antics and jokes |
+
+Friendly is the default. Move the pointer inside the widget to catch Bindy’s eye. Leave the folded clip visible to see it polish its glasses, fall asleep or occasionally unravel. A visible clip can check its watch after ten minutes of observed work. A question left open gets one closer look. Typing or clicking cancels that reminder. These reactions never answer a question or approve a command.
+
+Jokes use built-in lines and local information such as time of day and elapsed minutes. They make no model calls. Automatic gestures never open a hidden window. Do Not Disturb, snooze, the system’s Reduce Motion setting and switching off **Animate paperclip** pause the antics. Muted and silenced alerts stay quiet.
+
 ## Notifications
+
+Check the explanation beside each event for the active quiet rule, grouping, inbox delivery, reminder or display error. **Shown** means the paperclip rendered the card. Bindy cannot tell whether you saw it. An unconfirmed delivery lacks a display acknowledgment. If the event is missing entirely, check **Setup** for hook trust and connection status.
+
+Choose **Settings → Notifications → Ask test question** to answer a sample in the paperclip. Pick a color or type your own. The question expires after two minutes. Your answer stays local and does not change Bindy’s appearance. This tests the pop-up and reply controls. To test the CLI connection too, send a prompt in your terminal.
 
 Open **Notification history** from the glasses menu or choose **Settings → Notifications**. Bindy remembers the last 50 questions, approval requests and completions in memory, including silenced alerts. Approval details stay out of history. Quitting Bindy clears history. **Clear history** leaves outstanding requests and project mutes alone.
 
@@ -198,9 +340,11 @@ Bindy saves notification timing, sound levels, Do Not Disturb, the focused-pane 
 ## Settings and privacy
 
 - **Appearance.** Choose Auto, Light or Dark and a color for the controls and glasses. Auto follows the system. Turn off **Animate paperclip** for a still companion. Bindy also respects reduced motion.
-- **Hide when idle** is off by default. Turn it on in the glasses menu or Settings to hide the folded clip. Bring Bindy back with Quick ask, the menu or a new alert. The listener stays active. After 8 seconds with an empty inbox, Bindy can release the hidden window and restore a Quick ask draft and chat text from memory. Active work, unresolved alerts, errors, edit mode and very large conversations keep the window loaded. A cold alert can take a fraction of a second longer to appear.
+- **Hide when idle** is off by default. Turn it on in the glasses menu or Settings to hide the folded clip. The listener stays active. After four seconds, Bindy can release the hidden window and restore Quick ask text, a draft and terminal-only alerts from memory. Live decisions, active work, errors, edit mode and very large conversations keep the window loaded. The next alert may take a fraction of a second longer to appear.
 - **General** lets you [customize shortcuts](#keyboard-shortcuts) and enable **Open at login**. Login uses a user LaunchAgent on macOS or an XDG autostart entry on Linux. Disable it before moving or deleting Bindy.
-- **Data.** The local notification pipe carries bounded previews and routing IDs. The prompt-submit hook omits the prompt. Interactive review can expose commands, paths, patches and questions on your desktop. A possible final Codex question triggers a read of the latest turn. Bindy holds the inbox and drafts in memory. There is no offline queue. Your CLI’s network, history and billing policies still apply.
+- **Menu bar and displays.** On macOS, source launches with `npm start` or `npm run background` use a private menu-bar copy of Electron. If you enabled **Open at login** on an older checkout, switch it off and back on to use the new launcher at sign-in. Quick ask, Settings and Sessions follow the pointer when you open them. Incoming alerts stay on the paperclip’s display.
+- **Updates.** In **Settings → General**, choose **Check for updates** to check GitHub, or enable daily checks. Source and ad-hoc builds link to the release for manual installation. On notarized builds, **Check & download** can stage a signed update to install on quit. Automatic downloads have their own opt-in. Both preferences start off.
+- **Data.** The local notification pipe carries bounded previews and routing IDs. The prompt-submit hook omits the prompt. Interactive review can expose commands, paths, patches and questions on your desktop. A possible final Codex question triggers a read of the latest turn. The inbox and drafts stay in memory by default. Pins and custom names use `sessions.json` with hashed session identifiers. Optional encrypted text drafts use `drafts.json`. Optional Quick ask history uses `quick-history.json`. There is no offline queue. Your CLI’s network, history and billing policies still apply.
 
 The default state directory is `~/.bindy`. If you set `BINDY_HOME`, keep it consistent across the app and terminals. Quit the running app before trying one of these source launch options.
 
@@ -210,7 +354,7 @@ BINDY_PRIVATE=1 npm run background
 BINDY_SHORTCUT=CommandOrControl+Shift+K npm run background
 ```
 
-Alerts-only mode skips interactive attachment. Private mode also hides preview text, project names and full thread IDs. Quick ask still sends prompts you submit to your chosen CLI. Keep sensitive data out of screenshots and reports. See [Security and privacy](../SECURITY.md).
+Alerts-only and private modes disable interactive replies, **Send to session**, capture shortcuts, chat and patch viewing. Private mode also hides preview text, project names and full thread IDs and disables session renaming. Quick ask still sends prompts you submit to your chosen CLI. Keep sensitive data out of screenshots and reports. See [Security and privacy](../SECURITY.md).
 
 Other local applications can send passive alerts through the source bridge.
 

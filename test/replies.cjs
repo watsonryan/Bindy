@@ -2,19 +2,36 @@
 // A real isolated Codex process processes a scripted Responses stream on
 // loopback. Only this test's clients and disposable threads ever connect.
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const http = require('node:http');
+const path = require('node:path');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 const { withServer, terminal } = require('./shared.cjs');
 const { createLive } = require('../src/live.cjs');
 
+// Optional real TUI on a private socket. No keys are sent to any terminal.
+function observeTerminal(dir,threadId) {
+  const env={HOME:dir,CODEX_HOME:process.env.CODEX_HOME,PATH:process.env.PATH,
+    LANG:'en_US.UTF-8',TMPDIR:dir,TERM:'xterm-256color'};
+  const tmux=(...args)=>execFileSync('tmux',['-S',path.join(dir,'tmux.sock'),'-f','/dev/null',...args],
+    {cwd:dir,env,encoding:'utf8',timeout:3000});
+  tmux('new-session','-d','-s','fixture','-x','130','-y','42','-c',dir,'codex','--remote','unix://','resume',threadId);
+  return {screen:()=>tmux('capture-pane','-p','-t','fixture'),close:()=>tmux('kill-server')};
+}
+
 async function test() {
   let failure, count=0;
   const approvals=process.argv.includes('--approvals');
   const steer=process.argv.includes('--steer');
+  const recover=process.argv.includes('--recover');
+  const tui=process.argv.includes('--tui');
+  assert(!tui || steer);
   assert(!(approvals && steer));
   let resume,received=false;
   const pause=new Promise(resolve=>{resume=resolve;});
+  let ask;
+  const ready=new Promise(resolve=>{ask=resolve;});
   // The separate, opt-in approval check must never accept a different command.
   const command='node -p 6+36';
   const results=[];
@@ -31,10 +48,20 @@ async function test() {
       const event=(type,data)=>res.write('event: '+type+'\ndata: '+JSON.stringify({type,...data})+'\n\n');
       event('response.created',{response:{id:'resp_'+id,status:'in_progress'}});
       const output=[];
-      if (steer) {
-        if (count===1) await pause;
+      if (steer && count===1) {
+        // A resumed TUI renders history without opening the live question editor.
+        // Wait for its first live turn before the fixture asks anything.
+        if (tui) await ready;
+        const name='request_user_input_async';
+        const group=body.tools.find(t=>t.tools?.some(x=>x.name===name));
+        assert((group?.tools||body.tools).some(t=>t.name===name),'CLI did not advertise async questions');
+        output.push({type:'function_call',id:'fc_async',call_id:'fixture-async',name,namespace:group?.name,
+          arguments:JSON.stringify({questions:[{title:'Which orbit?',options:['GEO','LEO']},{title:'Which date?',options:null}]})});
+      } else if (steer) {
+        await pause;
         const input=JSON.stringify(body.input);
-        if (input.includes('Which orbit?') && input.includes('GEO') && input.includes('Reply fixture.')) received=true;
+        if (input.includes('Which orbit?') && input.includes('GEO') && input.includes('Reply fixture.') &&
+            input.includes('Which date?') && input.includes('Thursday')) received=true;
         output.push({type:'message',id:'msg_'+id,role:'assistant',phase:'final_answer',status:'completed',
           content:[{type:'output_text',text:'Recorded.'}]});
       } else if (approvals && !reply) {
@@ -68,6 +95,8 @@ async function test() {
   const config=[
     'model_provider = "fixture"',
     'model = "fixture-model"',
+    'check_for_update_on_startup = false',
+    ...(steer ? ['model_catalog_json = '+JSON.stringify(path.join(__dirname,'fixtures','async-model.json'))] : []),
     '[model_providers.fixture]',
     'name = "Local fixture"',
     'base_url = "http://127.0.0.1:'+server.address().port+'/v1"',
@@ -80,8 +109,8 @@ async function test() {
     await withServer(async ({dir,connect,signal})=>{
       let phase='initialize';
       const states=[], notices=[], chats=[];
-      let resumed;
-      const bridge=createLive({openCodex:()=>{resumed=connect();return resumed;},onState:s=>states.push(s),emit:e=>notices.push(e)});
+      let observer;
+      const bridge=createLive({openCodex:connect,onState:s=>states.push(s),emit:e=>notices.push(e)});
       async function wait(label,predicate) {
         phase=label;
         while(!predicate()) {
@@ -96,37 +125,71 @@ async function test() {
           const ws=connect(), threadId=await terminal(ws,dir,signal), frames=[];
           ws.on('message',data=>frames.push(JSON.parse(data.toString())));
           chats.push({ws,threadId,frames});
-          bridge.hook({app:'Codex',kind:'watch',threadId,turnId:'fixture',key});
+          if (tui) {
+            observer=observeTerminal(dir,threadId);
+            await wait('TUI ready',()=>observer.screen().includes('Ask Codex'));
+          }
+          if (!recover) bridge.hook({app:'Codex',kind:'watch',threadId,turnId:'fixture',key});
         }
-        await wait('attach',()=>states.at(-1)?.active===chats.length);
+        if (!recover) await wait('attach',()=>states.at(-1)?.active===chats.length);
+        async function reconnect() {
+          assert.equal(notices.length,0);
+          await bridge.recover();
+          await wait('reconnect',()=>states.at(-1)?.active===chats.length);
+          console.log('Reconnected to active Codex terminals without prompt hooks.');
+        }
         if (steer) {
           const {ws,threadId,frames}=chats[0];
           ws.send(JSON.stringify({id:4,method:'turn/start',params:{threadId,
             input:[{type:'text',text:'Choose an orbit.',text_elements:[]}]}}));
-          await wait('turn start',()=>count===1 && frames.some(m=>m.method==='turn/started'));
+          if (observer) {
+            await wait('live TUI turn',()=>observer.screen().includes('Choose an orbit.'));
+            ask();
+          }
+          if (recover) {
+            await wait('pending async question before restart',()=>frames.some(m=>m.method==='item/completed' && m.params?.item?.delivery==='async'));
+            await reconnect();
+          }
+          await wait('async card',()=>notices.some(e=>e.action?.steer) && frames.some(m=>m.method==='turn/started'));
           const turnId=frames.find(m=>m.method==='turn/started').params.turn.id;
-          // The isolated CLI doesn't advertise async questions. Simulate only the
-          // incoming item. Bindy's actual resumed connection must deliver the answer.
-          assert(resumed && resumed!==ws);
-          resumed.emit('message',Buffer.from(JSON.stringify({method:'item/completed',params:{
-            threadId,turnId,item:{id:'fixture-async',type:'agentMessage',delivery:'async',
-              questions:[{title:'Which orbit?',options:['GEO','LEO']}]}
-          }})));
-          await wait('async card',()=>notices.some(e=>e.action?.steer));
+          if (observer) await wait('two pending questions',()=>observer.screen().includes('2 questions'));
           const card=notices.find(e=>e.action?.steer);
-          const reply={answers:[{id:'async-1',choice:0,text:'Reply fixture.'}]};
+          const reply={answers:[{id:'async-1',choice:0,text:'Reply fixture.'},{id:'async-2',choice:null,text:'Thursday'}]};
           assert((await bridge.submit(card.ticket,reply)).ok);
           assert(!(await bridge.submit(card.ticket,reply)).ok);
+          if (observer) {
+            // Completion also clears the count. Keep the model paused until the UI updates.
+            await wait('pending questions cleared',()=>{
+              const view=observer.screen();
+              return view.includes('Thursday') && view.includes('Reply fixture.') && !/\d+ questions?|to answer/.test(view);
+            });
+            assert(!frames.some(m=>m.method==='turn/completed'));
+            console.log('Codex TUI cleared both questions while the turn was active.');
+          }
           resume();
           await wait('continued',()=>frames.some(m=>m.method==='turn/completed'));
           assert(received,'The local model fixture must receive the selected option and custom answer.');
-          console.log('Steering passed. Simulated question, real Codex active turn and local continuation.');
+          const messages=frames.filter(m=>m.method==='item/completed' && m.params.threadId===threadId &&
+            m.params.turnId===turnId && m.params.item?.type==='userMessage');
+          const text=messages.at(-1)?.params.item.content[0].text;
+          const match=/^<send_user_message_question_reply>\s*(\[.*\])\s*<\/send_user_message_question_reply>$/s.exec(text);
+          assert(match,'The originating terminal must receive a question reply');
+          assert.deepEqual(JSON.parse(match[1]),[
+            {questionItemId:'["request_user_input_async","fixture-async",0]',question:'Which orbit?',answer:'GEO\nReply fixture.'},
+            {questionItemId:'["request_user_input_async","fixture-async",1]',question:'Which date?',answer:'Thursday'}
+          ]);
+          console.log('Steering passed. Both question IDs reached the original Codex client.');
           return;
         }
         for(const c of chats) {
           c.ws.send(JSON.stringify({id:4,method:'turn/start',params:{threadId:c.threadId,
             input:[{type:'text',text:approvals?'Check a small calculation.':'Ask me to choose a step type.',text_elements:[]}],
             collaborationMode:{mode:approvals?'default':'plan',settings:{model:'fixture-model',reasoning_effort:null,developer_instructions:null}}}}));
+        }
+        if (recover) {
+          const method=approvals?'item/commandExecution/requestApproval':'item/tool/requestUserInput';
+          await wait('pending requests before restart',()=>chats.every(c=>c.frames.some(m=>m.method===method)));
+          await reconnect();
         }
         if (approvals) {
           const decisions=()=>chats.map(c=>notices.find(e=>e.threadId===c.threadId && e.action?.kind==='approval'));
@@ -183,11 +246,12 @@ async function test() {
         assert.equal((await bridge.submit(a.ticket,answer)).ok,false);
         console.log('Shared replies passed. Two real Codex threads, local scripted model, terminal-first resolution and independent continuations.');
       } catch (err) {
+        if (observer) console.error('Disposable Codex terminal',observer.screen());
         console.error('Stage',phase,'responses',count,'events received',notices.length,
           'events',chats.map(c=>[...new Set(c.frames.map(m=>m.method||m.error?.code||'response'))]));
         throw err;
-      } finally { bridge.close(); }
+      } finally { bridge.close(); observer?.close(); }
     },config);
-  } finally { resume(); server.close(); server.closeAllConnections(); }
+  } finally { ask(); resume(); server.close(); server.closeAllConnections(); }
 }
 test().catch(err=>{console.error(err.message);process.exitCode=1});

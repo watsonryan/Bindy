@@ -1,0 +1,18 @@
+{
+  "models": [{
+    "slug": "fixture-model",
+    "display_name": "Bindy Test",
+    "description": "Local scripted test",
+    "supported_reasoning_levels": [],
+    "shell_type": "shell_command",
+    "visibility": "list",
+    "supported_in_api": true,
+    "priority": 1,
+    "support_verbosity": false,
+    "truncation_policy": {"mode": "tokens", "limit": 10000},
+    "experimental_supported_tools": ["send_user_message_async", "request_user_input_async"],
+    "model_messages": {"instructions_template": "Local scripted fixture."},
+    "supports_parallel_tool_calls": true,
+    "prefer_websockets": false
+  }]
+}

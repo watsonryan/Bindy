@@ -5,16 +5,17 @@ const { randomUUID } = require('node:crypto');
 const { privateDir } = require('./pipe.cjs');
 
 function preferences(value) {
-  const {theme, accent, animate, hideIdle=false} = value || {};
+  const {theme, accent, animate, hideIdle=false, personality='friendly'} = value || {};
   if (!['auto','light','dark'].includes(theme) ||
+      !['professional','friendly','chaotic'].includes(personality) ||
       !['blue','plum','teal'].includes(accent) || typeof animate !== 'boolean' || typeof hideIdle !== 'boolean')
     throw Error('Choose a valid appearance setting.');
-  return {theme,accent,animate,hideIdle};
+  return {theme,accent,animate,hideIdle,personality};
 }
 
 function appearanceStore(dir) {
   const file = path.join(dir,'appearance.json');
-  let current = {theme:'auto',accent:'blue',animate:true,hideIdle:false};
+  let current = preferences({theme:'auto',accent:'blue',animate:true});
   try {
     const st = fs.lstatSync(file);
     if (st.isFile() && st.uid === process.getuid() && st.size <= 1024)

@@ -2,7 +2,9 @@
 const { spawn } = require('node:child_process');
 const { validModel } = require('./models.cjs');
 const { findCli } = require('./status.cjs');
-const { isAbsolute } = require('node:path');
+const { isAbsolute, join } = require('node:path');
+const fs = require('node:fs');
+const { tmpdir } = require('node:os');
 const { stripVTControlCharacters } = require('node:util');
 
 const LIMIT = 2 * 1024 * 1024;
@@ -90,15 +92,51 @@ function decoder(provider, emit) {
   return { parse, result };
 }
 
+// Images are immutable, validated attachment snapshots from the main process.
+// Only Codex requires local files. Keep them outside the project and clean up
+// after success, stop, failed spawn and normal application shutdown.
+function imageInput(provider,images,args,prompt) {
+  if (!images?.length) return {stdin:prompt};
+  if (provider==='custom') throw Error('Custom commands do not support images.');
+  const blocks=images.map(url=>{
+    const match=/^data:(image\/(?:png|jpeg));base64,/.exec(url);
+    if (!match) throw Error('Attach a PNG or JPEG image.');
+    return {type:'image',source:{type:'base64',media_type:match[1],data:url.slice(match[0].length)}};
+  });
+  if (provider==='claude') {
+    args.push('--input-format','stream-json');
+    const message={role:'user',content:[...blocks,{type:'text',text:prompt}]};
+    return {stdin:JSON.stringify({type:'user',message})+'\n'};
+  }
+  const dir=fs.mkdtempSync(join(tmpdir(),'bindy-ask-'));
+  const cleanup=()=>{
+    process.off('exit',cleanup);
+    try {fs.rmSync(dir,{recursive:true,force:true,maxRetries:2});} catch {}
+  };
+  process.once('exit',cleanup);
+  try {
+    for (const [i,{source}] of blocks.entries()) {
+      const file=join(dir,i+(source.media_type==='image/png'?'.png':'.jpg'));
+      fs.writeFileSync(file,source.data,{encoding:'base64',mode:0o600,flag:'wx'});
+      args.splice(args.length-1,0,'--image',file);
+    }
+    return {stdin:prompt,cleanup};
+  } catch (error) { cleanup(); throw error; }
+}
+
 function run(options) {
   const { cwd, prompt, provider, onEvent = () => {} } = options;
   const [program, ...args] = invocation(options);
   const raw = provider === 'custom';
   const stream = decoder(provider, onEvent);
-  const child = spawn(raw ? program : (findCli(provider) || program), args, {
-    cwd, shell: false, env: { ...process.env, BINDY_INTERNAL: '1' }, detached: process.platform !== 'win32',
-    stdio: ['pipe', 'pipe', 'pipe']
-  });
+  const {stdin,cleanup}=imageInput(provider,options.images,args,prompt);
+  let child;
+  try {
+    child = spawn(raw ? program : (findCli(provider) || program), args, {
+      cwd, shell: false, env: { ...process.env, BINDY_INTERNAL: '1' }, detached: process.platform !== 'win32',
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+  } catch (error) { cleanup?.(); throw error; }
   let pending = '', stderr = '', failure = '', closed = false, killTimer;
   function signal(sig) {
     if (!child.pid || closed) return;
@@ -134,6 +172,7 @@ function run(options) {
     });
     child.once('close', (code, sig) => {
       closed = true;
+      cleanup?.();
       clearTimeout(killTimer);
       try {
         if (failure) throw Error(failure);
@@ -149,7 +188,7 @@ function run(options) {
   });
   // Early exit (missing CLI, bad flag) can close stdin before the write.
   child.stdin.on('error', err => { if (err.code !== 'EPIPE') stop(err.message); });
-  child.stdin.end(prompt);
+  child.stdin.end(stdin);
   return { done, stop };
 }
 

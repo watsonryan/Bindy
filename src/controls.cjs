@@ -1,5 +1,6 @@
 'use strict';
-const { BrowserWindow, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, nativeTheme, app } = require('electron');
+const { BrowserWindow, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, nativeTheme, app, screen } = require('electron');
+const { followPointer } = require('./display.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
@@ -8,6 +9,7 @@ const { reloadCodex } = require('./reload.cjs');
 const { main:setup, inspectHooks } = require('../bin/setup.cjs');
 const { send:sendAlert } = require('./pipe.cjs');
 const { normalize } = require('./events.cjs');
+const { createTestQuestion } = require('./test-question.cjs');
 const { getStatus } = require('./status.cjs');
 const { getLogin, setLogin } = require('./login.cjs');
 const { DEFAULT } = require('./shortcut.cjs');
@@ -55,43 +57,60 @@ function detectedTerminals() {
   return [...found];
 }
 
-function controls({ keys, quickAsk, onDashboard, onJump, onAlerts, onKey, online, initialConnection, appearance, onAppearance, refreshClaude, onCodexStatus, notifications }) {
+function controls({ keys, quickAsk, onDashboard, onCompose, onCapture, onSelection, onReview, onJump, onAlerts, onKey, online, initialConnection, appearance, onAppearance, previewPersonality, refreshClaude, onCodexStatus, notifications, onTestQuestion }) {
   const mac = process.platform === 'darwin';
   const file = path.join(__dirname,'../ui/settings.html');
   const shortcuts = {quick:keys};
   if (onJump) shortcuts.jump = keys.addAction('jump',onJump);
   if (onDashboard) shortcuts.dashboard = keys.addAction('dashboard',onDashboard);
+  if (onReview) shortcuts.review = keys.addAction('review',onReview);
+  if (mac && onCapture) shortcuts.capture = keys.addAction('capture',onCapture);
+  if (mac && onSelection) shortcuts.selection = keys.addAction('selection',onSelection);
   let panel, tray, count = 0, probe, connection=initialConnection;
+  const pkg=require('../package.json');
+  const native=!!(mac && app.isPackaged && pkg.bindyNativeUpdates);
+  const updates=require('./updates.cjs').createUpdates({
+    dir:require('./pipe.cjs').stateDir(),version:pkg.version,native,
+    updater:native?require('electron').autoUpdater:null,
+    open:url=>require('electron').shell.openExternal(url),
+    changed:value=>{send('updates-changed',value);menu();}
+  });
   let tab='general', quiet;
   const seen = { codex:null, claude:null };
   function send(channel,data) {
     if (panel && !panel.isDestroyed()) panel.webContents.send(channel,data);
   }
+  const test=createTestQuestion(onTestQuestion,value=>send('test-changed',value));
   function status() {
     let login = false, loginError = '';
     try { login = getLogin(); } catch(e) { loginError = e.message; }
-    return { mac, login, loginError, canManageHooks:true, canReloadCodex:true, appearance:appearance.get(), registered:keys.registered, shortcut:keys.shortcut,
+    return { mac, login, loginError, updates:updates.status(),canManageHooks:true, canReloadCodex:true, appearance:appearance.get(), registered:keys.registered, shortcut:keys.shortcut,
       shortcuts:Object.fromEntries(Object.entries(shortcuts).map(([name,{shortcut,standard,registered}])=>
         [name,{shortcut,standard,registered}])),
-      override:!!process.env.BINDY_SHORTCUT, standard:DEFAULT, online, connection, seen:{...seen},
+      override:!!process.env.BINDY_SHORTCUT, standard:DEFAULT, online, connection, seen:{...seen}, testState:test.state(),
       private:process.env.BINDY_PRIVATE === '1' };
   }
   function openSettings(section) {
     tab=['notifications','setup','welcome'].includes(section) ? section : 'general';
     if (panel && !panel.isDestroyed()) {
       send('settings-tab',tab);
+      followPointer(panel,screen);
       panel.show(); panel.focus();
       return;
     }
     const {theme} = appearance.get();
+    const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     panel = new BrowserWindow({
-      title:'Bindy Settings', width:500, height:790, minWidth:430, minHeight:440,
+      title:'Bindy Settings', width:Math.min(500,area.width-24), height:Math.min(790,area.height-24),
+      minWidth:430, minHeight:440,
       maximizable:false, fullscreenable:false, show:false, autoHideMenuBar:true,
       backgroundColor:(theme==='dark' || (theme==='auto' && nativeTheme.shouldUseDarkColors)) ? '#1b1e2b' : '#fff9e7',
       webPreferences:{ preload:path.join(__dirname,'settings-preload.cjs'), sandbox:true,
         nodeIntegration:false,contextIsolation:true,partition:'bindy',spellcheck:false }
     });
     panel.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    if (mac) panel.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true,skipTransformProcessType:true});
+    followPointer(panel,screen);
     panel.webContents.on('will-navigate', e=>e.preventDefault());
     panel.once('ready-to-show',()=>{ panel?.show(); panel?.focus(); });
     panel.once('closed',()=>{ panel = null; });
@@ -104,12 +123,25 @@ function controls({ keys, quickAsk, onDashboard, onJump, onAlerts, onKey, online
   function menu() {
     if (!tray) return;
     const {dnd,until}=notifications.snapshot();
+    const update=updates.status();
+    const action=(name,label,click)=>{
+      const binding=shortcuts[name];
+      // Labels only. The global registration handles the key, including
+      // while Bindy has focus. Never register a second menu accelerator.
+      const hint=binding?.registered && mac ? '   '+binding.shortcut.replace('CommandOrControl+','⌘')
+        .replace('Control+','⌃').replace('Alt+','⌥').replace('Shift+','⇧') : '';
+      return {label:label+hint,click};
+    };
     quiet=dnd || until;
     const pause=dnd?'Do Not Disturb':until?'Snoozed until '+new Date(until).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'';
     tray.setToolTip(['Bindy',pause,count && count+' pending'].filter(Boolean).join(' · '));
     tray.setContextMenu(Menu.buildFromTemplate([
       { label:{interactive:'Interactive',alerts:'Notifications only',offline:'Alerts offline'}[connection.state], enabled:false },
       ...(onDashboard ? [{ label:'Sessions…', click:()=>onDashboard() }] : []),
+      ...(onCompose ? [{ label:'Send to session…', click:()=>onCompose() }] : []),
+      ...(shortcuts.capture ? [action('capture','Capture screenshot…',onCapture)] : []),
+      ...(shortcuts.selection ? [action('selection','Send selected text…',onSelection)] : []),
+      ...(onReview ? [action('review','Review decisions…',onReview)] : []),
       ...(onJump ? [{ label:'Jump to latest request', click:()=>onJump() }] : []),
       { label:'Quick ask', click:quickAsk },
       { label:count ? 'Review alerts ('+count+')' : 'No pending alerts', enabled:!!count, click:onAlerts },
@@ -129,11 +161,16 @@ function controls({ keys, quickAsk, onDashboard, onJump, onAlerts, onKey, online
       } },
       { label:'Set up Codex alerts…', click:()=>openSettings('setup') },
       { label:'Settings & hook status…', click:openSettings },
+      ...(update.state==='available'?[{label:'Bindy '+update.available+' available…',click:()=>openSettings()}]:[]),
+      ...(update.state==='ready'?[{label:'Update ready on quit',enabled:false}]:[]),
       { label:'Quit Bindy', click:()=>app.quit() }
     ]));
   }
   try {
     tray = new Tray(glasses(mac));
+    if (mac && onCompose) tray.on('drop-files',(_event,paths)=>{
+      if (paths.length) void onCompose({sources:paths.map(path=>({path}))});
+    });
     menu();
   } catch (e) {
     console.warn('Menu icon unavailable. Open Settings from the paperclip.',e.message);
@@ -188,8 +225,19 @@ function controls({ keys, quickAsk, onDashboard, onJump, onAlerts, onKey, online
     } finally { changingHooks=false; }
   }
   const handlers = {
+    updates:async value=>{
+      if (value==='check') return updates.check();
+      if (value==='view') { await updates.view();return updates.status(); }
+      return updates.configure(value);
+    },
     hooks:changeHooks,
     copyHooks:()=>clipboard.writeText('/hooks'),
+    testQuestion:()=>{
+      if (test.state()==='pending') return onAlerts();
+      const {dnd,until}=notifications.snapshot();
+      if (dnd || until) throw Error('Resume pop-ups before testing.');
+      test.start();
+    },
     testPopup:()=>{
       const {dnd,until}=notifications.snapshot();
       if (dnd || until) throw Error('Pop-ups are paused. Open Notifications to resume them.');
@@ -207,6 +255,7 @@ function controls({ keys, quickAsk, onDashboard, onJump, onAlerts, onKey, online
       if (!await require('./sounds.cjs').play(kind,volume))
         throw Error('Couldn’t play the preview. Check your audio output.');
     },
+    previewPersonality:()=>previewPersonality(),
     appearance:saveAppearance,
     providers:() => {
       if (!probe) probe=getStatus().then(info=>{
@@ -220,6 +269,7 @@ function controls({ keys, quickAsk, onDashboard, onJump, onAlerts, onKey, online
       const {name,value} = typeof next === 'string' ? {name:'quick',value:next} : next || {};
       if (typeof name!=='string' || !Object.hasOwn(shortcuts,name)) throw Error('Unknown shortcut.');
       shortcuts[name].change(value);
+      menu();
       const state=status();
       if (name==='quick') onKey({registered:state.registered, shortcut:state.shortcut});
       return state;
@@ -239,7 +289,7 @@ function controls({ keys, quickAsk, onDashboard, onJump, onAlerts, onKey, online
     });
   }
   return {
-    openSettings, hasTray:!!tray,
+    openSettings, hasTray:!!tray, hasTest:test.hasTest, submitTest:test.submitTest,
     notificationsChanged() {
       const snapshot=notifications.snapshot();
       send('notifications-changed',snapshot);
@@ -262,8 +312,9 @@ function controls({ keys, quickAsk, onDashboard, onJump, onAlerts, onKey, online
       send('observed',{...seen,provider:event.provider});
     },
     dispose() {
-      shortcuts.jump?.dispose();
-      shortcuts.dashboard?.dispose();
+      test.dispose();
+      updates.dispose();
+      for (const binding of Object.values(shortcuts)) if (binding!==keys) binding.dispose();
       tray?.destroy();
       tray=null;
       for (const name of Object.keys(handlers)) ipcMain.removeHandler('preferences-'+name);

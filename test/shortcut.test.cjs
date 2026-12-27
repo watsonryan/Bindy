@@ -21,6 +21,22 @@ function fixture(t) {
   };
   return {dir,keys,unavailable,start:override => shortcuts(platform, () => {},dir,override)};
 }
+test('review, screenshot and selection each have a configurable binding and can be turned off',t=>{
+  const {start,keys}=fixture(t);
+  const controller=start();
+  for (const [name,key] of Object.entries({review:'CommandOrControl+Alt+B',
+    capture:'CommandOrControl+Alt+4',selection:'CommandOrControl+Shift+S'})) {
+    const binding=controller.addAction(name,()=>{});
+    assert.equal(binding.shortcut,key);
+    assert(keys.has(key));
+    assert.throws(()=>binding.change(DEFAULT),/unavailable/);
+    binding.change('');
+    assert(!keys.has(key));
+    binding.change(binding.standard);
+  }
+  controller.dispose();
+  assert.equal(keys.size,0);
+});
 test('recorded shortcut replaces the old key only after registration, survives restart and never saves on conflict', t=>{
   const {keys,unavailable,start,dir}=fixture(t);
   const key = 'CommandOrControl+Alt+P';

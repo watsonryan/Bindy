@@ -210,3 +210,69 @@ test('invalid edits and failed writes do not change active preferences', t=>{
   assert.deepEqual(store.snapshot(),before);
   assert.deepEqual(open().snapshot(),before);
 });
+
+test('diagnostics preserve the original silence rule after preferences change', t=>{
+  const store=fixture(t).open();
+  const alert=notice();
+  store.change({type:'minimumSeconds',value:10});
+  store.record({...alert,durationMs:9300});
+  store.change({type:'dnd',enabled:true});
+  store.record({...alert,time:2});
+  const {until}=store.change({type:'snooze',minutes:15});
+  store.record({...alert,time:3});
+  store.change({type:'resume'});
+  store.change({type:'quietFocused',enabled:true});
+  const request={...alert,kind:'question',time:4};
+  store.record(request,true);
+  store.outcome(request.noticeId,'reminder');
+  store.change({type:'mute',projectId:alert.projectId});
+  const muted={...alert,time:5};
+  store.record(muted);
+  store.change({type:'unmute',projectId:alert.projectId});
+  store.change({type:'minimumSeconds',value:0});
+  store.outcome(muted.noticeId,'shown');
+  const {history}=store.snapshot();
+  assert.deepEqual(history.map(e=>e.cause),['muted','focused','snooze','dnd','short']);
+  assert.equal(history[0].outcome,'suppressed');
+  assert.equal(history[1].outcome,'reminder');
+  assert.equal(history[2].until,until);
+  assert.equal(history[4].minimumSeconds,10);
+});
+
+test('only bounded display outcomes are accepted and late receipts are inert',t=>{
+  const store=fixture(t).open({privateMode:true});
+  const event={...notice(),kind:'question',ticket:'private-ticket'};
+  store.record(event);
+  const status=()=>store.snapshot().history[0].outcome;
+  store.outcome(event.noticeId,'arbitrary text');
+  store.outcome('unknown','shown');
+  assert.equal(status(),'unconfirmed');
+  for (const state of ['pinned','chat','review','inbox','failed','shown','grouped']) {
+    store.outcome(event.noticeId,state);
+    assert.equal(status(),state);
+  }
+  store.outcome(event.noticeId,'duplicate');
+  store.outcome(event.noticeId,'restored');
+  assert.equal(status(),'grouped');
+  store.record({kind:'closed',ticket:event.ticket,receipt:'uncertain',reason:'private response'});
+  assert(store.snapshot().history[0].uncertain);
+  assert.doesNotMatch(JSON.stringify(store.snapshot().history),/private|arbitrary|orbit/);
+  store.change({type:'clear'});
+  store.outcome(event.noticeId,'failed');
+  assert.deepEqual(store.snapshot().history,[]);
+});
+
+test('diagnostics explain focus and duration checks without retaining pane addresses',t=>{
+  const store=fixture(t).open();
+  store.change({type:'minimumSeconds',value:30});
+  store.change({type:'quietFocused',enabled:true});
+  store.record(notice());
+  store.record({...notice(),time:2,durationMs:30000,term:'WezTerm',target:'946281'});
+  const [targeted,unknown]=store.snapshot().history;
+  assert.equal(targeted.focus,'unconfirmed');
+  assert.equal(unknown.focus,'unavailable');
+  assert.equal(targeted.minimumSeconds,30);
+  assert(targeted.knownDuration);
+  assert(!unknown.knownDuration);
+  assert.doesNotMatch(JSON.stringify(targeted),/WezTerm|946281/);
+});

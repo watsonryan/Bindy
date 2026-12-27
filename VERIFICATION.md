@@ -1,5 +1,28 @@
 # Bindy verification
 
+## 0.8.0-beta.1
+
+On 27 December 2026 the local Apple silicon build passed 326 Node tests, the Electron suite and package checks. The extracted app passed checksum, signature, architecture, resource, CLI, hook and hidden renderer checks. This build uses an ad-hoc signature and has no Apple notarization.
+
+- Codex CLI 0.180.0 with a local scripted provider recovered pending questions on active threads without a new prompt. Tests covered two simultaneous blocking questions, asynchronous steering, approvals, discovery, new messages and images. Claude Code sent a test image to a local model.
+- The desktop tests exercised the local test question with choices and free text. A two-launch test used a mock vault to verify opt-in storage, draft and transcript restoration, fresh model context and deletion. It did not write to the user’s keychain.
+- On macOS 15.7.3 with Electron 45.8.2 the native test captured only its own window, checked the two colors, opened Sessions and verified preview content, visibility and focus while the fixture was full-screen. Accessibility was denied, so only the paste fallback was verified. One Retina display was connected. Cross-display placement on physical monitors, successful native selection and the interactive region picker remain [manual checks](docs/mac-verification.md).
+
+### Performance on the same Mac
+
+Medians across three launches per build with **Hide when idle** enabled. The baseline used the development checkout before these optimizations. The `npm run benchmark:memory -- --rounds=3` fixture uses an isolated profile, a stub menu, a real notification helper and synthetic alerts. Listener timing starts at process launch. Alert timing stops at the DOM update. These figures exclude model latency.
+
+| Measurement | Before | 0.8 beta |
+| --- | ---: | ---: |
+| Startup to listener | 209 ms | 132 ms |
+| First alert to DOM | 327 ms | 184 ms |
+| Next alert to DOM | 276 ms | 139 ms |
+| Initial macOS MEM | 45.2 MiB | 41.1 MiB |
+| Idle macOS MEM after dismissal | 58.1 MiB | 53.5 MiB |
+| Idle summed working set | 224 MiB | 219.5 MiB |
+
+With the bundled Sessions screenshot, `npm run benchmark:figures` measured a median 0.201 ms for the full preview and 0.075 ms for unchanged-file verification over 21 samples. Serialized replies fell from 251,704 bytes to 18 bytes. This measures local file handling and payload size. The dashboard test separately confirms reuse of the decoded image node. Neither check measures final screen paint.
+
 ## 0.7.0-beta.1
 
 On 27 December 2026, 204 Node tests passed on Apple silicon. The desktop suite covered multiple sessions in one directory, the live question upgrade and explicit send button, grouped and failed turns, settings IPC, first-run setup, shortcut conflicts, hidden window recovery, the Sessions dashboard and the offline demo. The dashboard screenshot uses scripted projects. The Apple silicon archive passed checksum, ad-hoc signature, resource, CLI, hook and hidden renderer checks.

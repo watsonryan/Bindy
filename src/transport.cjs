@@ -4,7 +4,6 @@ const os = require('node:os');
 const net = require('node:net');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const WebSocket = require('ws');
 
 function socketPath() {
   const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
@@ -48,6 +47,7 @@ function localSocket(file) {
 
 function openCodex() {
   const file = localSocket(socketPath());
+  const WebSocket=require('ws');
   // The URL supplies the HTTP upgrade path and Host only. A custom
   // createConnection bypasses Node's global HTTP agent and proxy settings.
   return new WebSocket('ws://localhost/rpc', {

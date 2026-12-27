@@ -1,11 +1,12 @@
 'use strict';
-const { app, BrowserWindow, dialog, screen, powerMonitor, ipcMain, Menu, clipboard, globalShortcut } = require('electron');
+const { app, BrowserWindow, dialog, screen, powerMonitor, ipcMain, Menu, clipboard, globalShortcut, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { run } = require('./runner.cjs');
 
 const { randomUUID } = require('node:crypto');
+const {fitBounds,followPointer}=require('./display.cjs');
+const {previousApp}=require('./return-focus.cjs');
 const { Inbox } = require('../ui/inbox.js');
 const { shortcuts } = require('./shortcut.cjs');
 const { controls } = require('./controls.cjs');
@@ -20,7 +21,10 @@ const { modelPicker } = require('./models.cjs');
 const models = modelPicker(stateDir());
 const { createNotifications } = require('./notifications.cjs');
 const { createFocusGate } = require('./focus.cjs');
-const { createDashboard } = require('./dashboard.cjs');
+let quickImages,quickHistory,dashboard;
+function imagesForAsk() {
+  return quickImages??=require('./attachments.cjs').createAttachments({imagesOnly:true});
+}
 const { createSessions } = require('./sessions.cjs');
 const { createTiming } = require('./timing.cjs');
 const { play } = require('./sounds.cjs');
@@ -28,20 +32,29 @@ const { appearanceStore } = require('./appearance.cjs');
 const appearance = appearanceStore(stateDir());
 const legacy = !!process.env.BINDY_REPO;
 // The small transparent panel doesn't need a dedicated hardware compositor.
-if (process.platform==='darwin' && !legacy) app.disableHardwareAcceleration();
+if (process.platform==='darwin' && !legacy) {
+  app.disableHardwareAcceleration();
+  app.dock?.hide();
+}
 const privateMode = process.env.BINDY_PRIVATE === '1';
 const alertsOnly = privateMode || process.env.BINDY_ALERTS_ONLY === '1';
 const notifications = createNotifications({dir:stateDir(),privateMode,onChange(){
   control?.notificationsChanged?.();
+  updateActivity();
   if (live && win && !win.isDestroyed()) win.webContents.send('muted-projects',mutedProjects());
 }});
 function mutedProjects() { return notifications.snapshot().muted.map(p=>p.id); }
 let connection = {state:'offline',detail:'Not listening for alerts.'};
-let codexReview = false, lastState;
+let codexReview = false, lastState, recoveryEnabled=false;
 const checkedHooks=new Set();
-function onCodexStatus(status) {
+function onCodexStatus(status,rescan=false) {
+  if (closing) return;
   codexReview = status.configured==='partial' || (status.configured==='installed' && status.trust!=='trusted');
   if (lastState) onState(lastState);
+  const allowed=!!closePipe && !alertsOnly && !legacy && status.configured==='installed' && status.trust==='trusted';
+  if (allowed && (rescan || !recoveryEnabled)) void bridge.recover();
+  if (!allowed && recoveryEnabled) bridge.stopRecovery();
+  recoveryEnabled=allowed;
 }
 function onState({active,detail}) {
   lastState={active,detail};
@@ -53,13 +66,42 @@ function onState({active,detail}) {
   control?.connection(connection);
   if (live && win && !win.isDestroyed()) win.webContents.send('connection-changed',connection);
 }
-const sessions=createSessions({privateMode,onChange:()=>dashboard.refresh()});
-const dashboard=createDashboard({
-  sessions, appearance,
-  onReview:id=>requestView('open-alerts',id),
-  onSetup:()=>control?.openSettings('welcome')
-});
+const sessions=createSessions({dir:stateDir(),privateMode,alertsOnly,onChange(){
+  dashboard?.refresh();
+  updateActivity();
+}});
+// Only deadlines reach the clip. Never wake a sleeping renderer to perform.
+function activity() {
+  const {dnd,until,muted}=notifications.snapshot();
+  const paused=dnd || until>Date.now();
+  const working=paused || privateMode ? [] : sessions.snapshot()
+    .filter(row=>row.status==='working' && row.startedAt!=null &&
+      !muted.some(m=>m.id===sessions.target(row.id)?.projectId))
+    .map(row=>row.startedAt);
+  return {paused,working};
+}
+function updateActivity() {
+  if (closing || (!live && !previewTimer)) return;
+  const state=activity();
+  if (state.paused && previewTimer) {
+    endPreview();
+    syncVisibility();
+  }
+  if (live && win && !win.isDestroyed()) win.webContents.send('activity-changed',state);
+}
+// Keep the Git, attachment and conversation readers off the resident startup
+// path. Incoming alerts can update session state without constructing a viewer.
+function sessionsWindow() {
+  return dashboard??=require('./dashboard.cjs').createDashboard({
+    sessions,appearance,dir:stateDir(),
+    openCodex:alertsOnly || legacy ? null : openCodex,
+    onDiscover:alertsOnly || legacy ? null : sessions.discover,
+    onReview:id=>requestView('open-alerts',id),
+    onSetup:()=>control?.openSettings('welcome')
+  });
+}
 async function jump() {
+  const dashboard=sessionsWindow();
   const id=sessions.latestAction();
   if (!id) return dashboard.open('No requests are waiting.');
   const reason=await dashboard.jump(id);
@@ -77,13 +119,15 @@ const timing=createTiming({
       const item=backlog.items.find(n=>n.reminderId===event.reminderId);
       if (!item) return false;
       item.silenced=false;
+      delete item.restored;
       ensureWindow();
     }
   }
 });
 const routeAlert = createFocusGate({probe:isTerminalFocused,deliver});
 const allowApproval = require('./events.cjs').createApprovalFilter();
-const bridge = createLive({ openCodex, emit:receive, onState, onSession:sessions.observe });
+const bridge = createLive({ openCodex, emit:receive, onState, onSession:sessions.observe,
+  onActivity:sessions.observe, onDelta:data=>dashboard?.delta(data) });
 const claude = createClaude({ emit:receive, onObserved:event=>control?.observed(event) });
 let reviewingClaude = false;
 async function refreshClaude() {
@@ -109,18 +153,47 @@ function routeHook(event) {
   else if (event.kind !== 'watch') receive(event);
 }
 let keys, control, closePipe, live = false, startupError = '';
-const backlog = new Inbox();
+let backlog = new Inbox();
+// Keep routing in the main process. A renderer may only identify an existing
+// passive card, never supply a thread, approval or terminal to be restored.
+const passiveCards=new Map();
 const routes = new Map();
 const mac = process.platform === 'darwin';
 let requestedView = null, closing = false;
+let restoreFocus,openingReview=false,capturing=false;
+async function reviewQueue() {
+  if (closing || openingReview) return;
+  openingReview=true;
+  try {
+    const previous=await previousApp();
+    if (closing) return;
+    restoreFocus=previous;
+    requestView('open-review');
+  } finally { openingReview=false; }
+}
+async function share(kind) {
+  if (closing || capturing || !mac || alertsOnly || legacy) return;
+  capturing=true;
+  try {
+    const result=await require('./capture.cjs')[kind]();
+    if (!closing && !result.cancelled) {
+      if (kind==='selectedText' && result.error) result.textOnly=true;
+      await sessionsWindow().compose(result);
+    }
+  } catch {
+    if (!closing) sessionsWindow().open('Couldn’t capture that selection. Paste it into Send to session.');
+  } finally { capturing=false; }
+}
 function requestView(view,id) {
   if (legacy || closing) return;
+  if (view!=='open-review') restoreFocus=null;
   cancelRelease();
   if (!live) {
     requestedView = {view,id};
     ensureWindow();
     return;
   }
+  if (!readerAnchor) followPointer(win,screen);
   if (view==='open-alerts') win.show();
   win.webContents.send(view,id);
 }
@@ -160,6 +233,7 @@ function deliver(event,focused) {
   timing.incoming(event,focused);
   if (!live) {
     const added = backlog.add(event);
+    if (!added && !silenced && event.kind!=='closed') notifications.outcome(event.noticeId,'duplicate');
     control?.setCount(backlog.items.length);
     if (added && !silenced && event.kind !== 'closed') ensureWindow();
     return;
@@ -169,9 +243,14 @@ function deliver(event,focused) {
   scheduleRelease();
 }
 function showNotice(event) {
-  if (!win || win.isDestroyed()) return;
+  if (!win || win.isDestroyed()) return notifications.outcome(event.noticeId,'failed');
   const terminal = mac && terminalLabel(event);
   const { target, ...notice } = event;
+  if (!event.ticket && !event.action && !event.receipt && event.kind!=='closed') {
+    notice.passiveId=randomUUID();
+    passiveCards.set(notice.passiveId,event);
+    if (passiveCards.size>64) passiveCards.delete(passiveCards.keys().next().value);
+  }
   if (terminal) {
     notice.terminal = terminal;
     notice.route = randomUUID();
@@ -179,7 +258,8 @@ function showNotice(event) {
     routes.set(notice.route,{term:event.term,target,provider:event.provider,projectId:event.projectId});
     if (routes.size > 64) routes.delete(routes.keys().next().value);
   }
-  win.webContents.send('notice', notice);
+  try { win.webContents.send('notice', notice); }
+  catch { notifications.outcome(event.noticeId,'failed'); }
 }
 const index = path.join(__dirname, '../ui/index.html');
 const custom = process.env.BINDY_CLI;
@@ -200,6 +280,30 @@ let win, job, provider = null, session = null, dragging = null;
 let pending = false;
 let compact = true, painted = false;
 let releaseTimer, revision = 0, corner, sleepingChat = null;
+let previewTimer,previewGesture,previewIndex=0;
+function endPreview() {
+  clearTimeout(previewTimer);
+  previewTimer=null;
+  previewGesture=null;
+}
+function previewPersonality() {
+  if (closing || !appearance.get().animate) return {ok:false,error:'Turn on animation to preview reactions.'};
+  if (activity().paused) return {ok:false,error:'Resume notifications to preview a reaction.'};
+  const samples=['dance','unwind','sleep','peek','clean','night','suspicious','watch','slip',
+    'tap','scramble','sweat','lean','adjust'];
+  endPreview();
+  cancelRelease();
+  previewGesture=samples[previewIndex++%samples.length];
+  // Only this explicit click may briefly show the hidden clip. Never
+  // generate a fake notification, change a preference or take focus.
+  previewTimer=setTimeout(()=>{endPreview();syncVisibility();},
+    ['sleep','unwind'].includes(previewGesture)?6400:4600);
+  previewTimer.unref();
+  ensureWindow();
+  syncVisibility();
+  if (live) win.webContents.send('preview-personality',previewGesture);
+  return {ok:true};
+}
 function canHide() {
   return !legacy && appearance.get().hideIdle && (control?.hasTray || keys?.registered);
 }
@@ -209,7 +313,7 @@ function cancelRelease() {
   revision++;
 }
 function canRelease() {
-  return !closing && live && compact && !job && !pending && !startupError &&
+  return !closing && live && compact && !job && !pending && !startupError && !quickImages?.snapshot().length &&
     canHide() && win && !win.isDestroyed() && !win.isVisible();
 }
 function scheduleRelease() {
@@ -217,13 +321,20 @@ function scheduleRelease() {
   releaseTimer = setTimeout(()=>{
     releaseTimer = null;
     if (canRelease()) win.webContents.send('idle-check',revision);
-  },8000);
+  },4000);
   releaseTimer.unref();
 }
 // The renderer owns unsent text, chat output and reply drafts. Release it
 // only after a fresh all-clear. New alerts and explicit opens invalidate it.
-message('idle-ready', (token,chat)=>{
+message('idle-ready', (token,chat,ids=[])=>{
   if (token!==revision || !canRelease()) return;
+  if (!Array.isArray(ids) || ids.length>12 || ids.some(id=>!passiveCards.has(id))) return;
+  const saved=new Inbox();
+  for (const id of ids.slice().reverse()) {
+    if (!saved.add({...passiveCards.get(id),restored:true})) return;
+  }
+  backlog=saved;
+  passiveCards.clear();
   // Conversation state is inert text in this process, never serialized to disk.
   // Requests with open decisions and active jobs keep their original renderer.
   sleepingChat = chat;
@@ -240,7 +351,7 @@ function syncVisibility() {
   // Wait for the renderer to send the initial layout. Showing on the first
   // paint alone can flash the full Quick ask window during a hidden launch.
   if (!painted || !live || !win || win.isDestroyed()) return;
-  if (compact && canHide()) {
+  if (compact && canHide() && !previewTimer) {
     if (win.isVisible()) win.hide();
     scheduleRelease();
   } else {
@@ -251,7 +362,16 @@ function syncVisibility() {
   }
 }
 const quiet = !!failure || !legacy;
-function reset() { session = null; provider = null; }
+let quickFiles;
+function reset() { session = null; provider = null; quickFiles=null; }
+function indexReply(cwd,text) {
+  if (!text.includes('](')) return;
+  if (!quickFiles) {
+    const files=require('./reply-files.cjs').createReplyFiles(cwd,()=>quickFiles===files);
+    quickFiles=files;
+  }
+  quickFiles.index(text);
+}
 function busy() { if (job || pending) throw Error('A turn is already in progress.'); }
 function message(name, fn) {
   ipcMain.handle(name, (event, ...args) => {
@@ -263,13 +383,17 @@ function message(name, fn) {
 }
 function fit(x, y, width, height) {
   const r = screen.getDisplayNearestPoint({ x: x + width - 60, y: y + height - 60 }).workArea;
-  const clamp = (v, min, max) => Math.max(min, Math.min(max, Math.round(v)));
-  win.setBounds({ x: clamp(x, r.x, r.x + r.width - width), y: clamp(y, r.y, r.y + r.height - height),
-    width, height });
+  win.setBounds(fitBounds({x,y,width,height},r));
+}
+function getQuickHistory() {
+  if (privateMode || legacy) return;
+  return quickHistory??=require('./quick-history.cjs').createQuickHistory({dir:stateDir(),vault:require('electron').safeStorage});
 }
 message('info', () => {
-  const detail = { repo, failure, sleepingChat, legacy, connection, muted:mutedProjects(), appearance:appearance.get(), modelPreferences:models.selected(), registered:!!keys?.registered, shortcut:keys?.shortcut || '', startupError, mac, custom: custom && path.isAbsolute(custom) ? path.basename(custom) : null };
+  const detail = { repo, failure, sleepingChat, legacy, canCompose:!alertsOnly && !legacy, connection, activity:activity(), muted:mutedProjects(), appearance:appearance.get(), modelPreferences:models.selected(), registered:!!keys?.registered, shortcut:keys?.shortcut || '', startupError, mac, custom: custom && path.isAbsolute(custom) ? path.basename(custom) : null };
   failure = null;
+  if (sleepingChat) detail.refs=quickFiles?.refs();
+  detail.quickHistory=getQuickHistory()?.handle('status') ?? {disabled:true};
   return detail;
 });
 message('ready', () => {
@@ -277,6 +401,8 @@ message('ready', () => {
   live = true;
   syncVisibility();
   win.webContents.send('connection-changed',connection);
+  updateActivity();
+  if (previewGesture) win.webContents.send('preview-personality',previewGesture);
   for (const event of backlog.items.splice(0).reverse()) showNotice(event);
   if (requestedView) {
     const view = requestedView;
@@ -287,14 +413,28 @@ message('ready', () => {
 message('respond', (ticket,input) => {
   if (alertsOnly || legacy || typeof ticket !== 'string' || ticket.length !== 36)
     return {ok:false,error:'This request is unavailable. Check the terminal.'};
+  if (control?.hasTest?.(ticket)) return control.submitTest(ticket,input);
   return claude.has(ticket) ? claude.submit(ticket,input) : bridge.submit(ticket,input);
 });
+message('notice-outcome',(id,outcome)=>notifications.outcome(id,outcome));
 message('models', refresh => models.list(refresh===true));
 message('model', (agent,value) => {
   try { busy(); models.choose(agent,value); return {ok:true}; }
   catch (e) { return {ok:false,error:e.message}; }
 });
-message('dashboard',()=>{ if (!legacy) dashboard.open(); });
+message('dashboard',()=>{ if (!legacy) sessionsWindow().open(); });
+message('compose-session',id=>sessionsWindow().compose({id}));
+message('compose-drop',sources=>sessionsWindow().compose({sources}));
+message('view-changes',(id,turnId)=>{
+  if (alertsOnly || legacy || typeof id!=='string' || !id || typeof turnId!=='string' || !turnId) return;
+  if (sessions.target(id)?.provider==='codex') sessionsWindow().openConversation(id,'changes',turnId);
+});
+message('review-exit',async()=>{
+  const restore=restoreFocus;
+  restoreFocus=null;
+  if (restore) await restore();
+  if (!openingReview && win?.isFocused()) win.blur();
+});
 message('dismiss-notice',(id,time,reminder)=>{
   timing.cancel(reminder);
   sessions.dismiss(id,time);
@@ -330,18 +470,60 @@ message('folder', async () => {
   } finally { pending = false; }
 });
 message('new', () => { busy(); reset(); });
+message('quick-history',(action,value)=>{
+  if (privateMode || legacy) return {disabled:true};
+  if (action==='init' || action==='open') busy();
+  const result=getQuickHistory().handle(action,value,{repo});
+  if (result.chat && (action==='init' || action==='open')) {
+    reset();
+    if (result.chat.sameProject) {
+      const cwd=repo||path.join(stateDir(),'quick');
+      result.chat.lines.forEach((line,i)=>{if (i%2) indexReply(cwd,line);});
+      result.refs=quickFiles?.refs();
+    }
+  }
+  return result;
+});
+message('reply-file',request=>quickFiles?.request(request,file=>shell.showItemInFolder(file)));
+message('quick-images',async (action,value)=>{
+  busy();
+  const quickImages=imagesForAsk();
+  pending=true;
+  try {
+    if (action==='remove') return {files:quickImages.remove(value)};
+    if (action==='clear') {quickImages.clear();return {files:[]};}
+    let sources;
+    if (action==='pick') {
+      const result=await dialog.showOpenDialog(win,{title:'Add images to Quick ask',
+        filters:[{name:'Images',extensions:['png','jpg','jpeg']}],
+        properties:['openFile','multiSelections','noResolveAliases']});
+      if (result.canceled) return {canceled:true};
+      sources=result.filePaths.map(path=>({path}));
+    } else if (action==='add') sources=value;
+    return {files:await quickImages.add(sources)};
+  } catch (error) { return {error:error.message}; }
+  finally { pending=false; scheduleRelease(); }
+});
 message('copy', text => { if (typeof text === 'string') clipboard.writeText(text); });
 message('stop', () => job?.stop());
 message('quit', () => app.quit());
 message('focus-ask', focusQuickAsk);
 message('release', () => win.blur());
-message('size', (folded, requested) => {
+let readerAnchor;
+message('size', (folded, requested, reading) => {
   if (!Number.isFinite(requested)) return;
   compact = folded === true;
-  const width = compact ? 154 : 432;
-  const height = compact ? 150 : Math.max(250, Math.min(680, Math.ceil(requested)));
-  const b = win.getBounds();
-  fit(b.x + b.width - width, b.y + b.height - height, width, height);
+  // home() briefly lays out an expanded panel before the first ready message.
+  if (live && !compact && previewTimer) endPreview();
+  // Keep the original paperclip position even if the larger panel needs
+  // to shift on screen to fit the available space.
+  const b = readerAnchor || win.getBounds();
+  const right = b.x + b.width, bottom = b.y + b.height;
+  readerAnchor = reading === true && !compact ? b : null;
+  const area = readerAnchor && screen.getDisplayNearestPoint({x:right-60,y:bottom-60}).workArea;
+  const width = area ? Math.min(950,area.width) : compact ? 154 : 432;
+  const height = area ? Math.min(780,area.height) : compact ? 150 : Math.max(250, Math.min(680, Math.ceil(requested)));
+  fit(right - width, bottom - height, width, height);
   syncVisibility();
 });
 message('move', action => {
@@ -354,8 +536,12 @@ message('move', action => {
   }
 });
 
-message('ask', async ({ agent, prompt, write, model = '' }) => {
+message('ask', async ({ agent, prompt, write, model = '', imageIds=[] }) => {
   busy();
+  let images;
+  try {images=imagesForAsk().inputs(imageIds).map(file=>file.url);}
+  catch {return {error:'Images changed. Review them before sending.'};}
+  if (images.length && agent==='custom') return {error:'Remove images to use a custom command.'};
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 64000)
     return { error: 'Enter a prompt under 64,000 characters.' };
   if (!repo && write) return { error: 'Choose a project before enabling edits.' };
@@ -376,13 +562,15 @@ message('ask', async ({ agent, prompt, write, model = '' }) => {
       });
       if (response !== 1) return { canceled: true };
     }
-    job = run({
-      provider, model, cwd, quick: !repo, prompt, session, write, custom,
+    job = require('./runner.cjs').run({
+      provider, model, cwd, quick: !repo, prompt, session, write, custom, images,
       onEvent: event => { if (!win.isDestroyed()) win.webContents.send('progress', event); }
     });
     const result = await job.done;
+    quickImages.clear();
     session = result.session;
-    return { text: result.text, resumable: !!session };
+    indexReply(cwd,result.text);
+    return { text: result.text, resumable: !!session, refs:quickFiles?.refs() };
   } catch (err) {
     return { error: err.message || 'The CLI stopped.' };
   } finally { job = null; pending = false; scheduleRelease(); }
@@ -447,9 +635,14 @@ app.whenReady().then(() => {
   if (!legacy) {
     if (mac) app.setActivationPolicy('accessory');
     control = controls({
-      keys, quickAsk, onDashboard:()=>dashboard.open(), onJump:jump, refreshClaude, onCodexStatus, notifications, online:!!closePipe, initialConnection:connection, appearance,
+      onCompose:alertsOnly ? null : request=>sessionsWindow().compose(request),
+      onTestQuestion:alertsOnly ? null : receive,
+      onCapture:alertsOnly ? null : ()=>share('captureScreenshot'),
+      onSelection:alertsOnly ? null : ()=>share('selectedText'),onReview:reviewQueue,
+      keys, quickAsk, previewPersonality, onDashboard:()=>sessionsWindow().open(), onJump:jump, refreshClaude, onCodexStatus, notifications, online:!!closePipe, initialConnection:connection, appearance,
       onAppearance:value=>{
-        dashboard.refresh();
+        endPreview();
+        dashboard?.refresh();
         if (!value.hideIdle) ensureWindow();
         if (live) win.webContents.send('appearance-changed',value);
         syncVisibility();
@@ -460,10 +653,14 @@ app.whenReady().then(() => {
       },
       onAlerts:() => requestView('open-alerts')
     });
-    try {
-      if (inspectHooks('codex').configured!=='absent')
-        void providerStatus('codex').then(onCodexStatus).catch(()=>{});
-    } catch { /* Report configuration issues in Settings. */ }
+    async function recoverCodex() {
+      try {
+        const config=inspectHooks('codex');
+        if (config.configured==='absent') return onCodexStatus(config);
+        onCodexStatus(await providerStatus('codex'),true);
+      } catch { onCodexStatus({configured:'unknown'}); }
+    }
+    void recoverCodex();
     if (closePipe && (!process.env.BINDY_HOME || process.env.BINDY_WELCOME==='1')) {
       // Existing installations retain their startup behavior.
       try {
@@ -474,12 +671,17 @@ app.whenReady().then(() => {
         }
       } catch { /* Already welcomed. Setup remains available from the menu. */ }
     }
-    powerMonitor.on('resume',()=>control?.notificationsChanged?.());
+    powerMonitor.on('resume',()=>{
+      control?.notificationsChanged?.();
+      void recoverCodex();
+    });
     // Do not leave the clip on a disconnected monitor.
     const refit = () => {
-      if (!win || win.isDestroyed()) return;
-      const {x,y,width,height} = win.getBounds();
-      fit(x,y,width,height);
+      for (const panel of BrowserWindow.getAllWindows()) {
+        if (panel.isDestroyed()) continue;
+        const b=panel.getBounds();
+        panel.setBounds(fitBounds(b,screen.getDisplayMatching(b).workArea));
+      }
     };
     screen.on('display-removed', refit);
     screen.on('display-metrics-changed', refit);
@@ -491,9 +693,12 @@ app.whenReady().then(() => {
 });
 app.on('before-quit', () => {
   closing = true;
+  endPreview();
   cancelRelease();
   timing.dispose();
-  dashboard.dispose();
+  dashboard?.dispose();
+  quickImages?.dispose();
+  quickHistory?.flush();
   sessions.dispose();
   notifications.dispose();
   job?.stop();

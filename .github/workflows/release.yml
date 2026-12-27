@@ -61,6 +61,16 @@ jobs:
             echo "An existing release is immutable."
             exit 0
           fi
+          notes="Apple silicon beta for macOS 13+. Ad-hoc signature only, no Apple notarization. See the README for setup and source instructions."
+          if [[ "$GITHUB_REF_NAME" == v0.8.0-beta.1 ]]; then
+            notes="Send screenshots, files and instructions to running or idle Codex chats. Review changes, reply to questions, and view math and local plots in Bindy.
+
+          Bindy can now reconnect to active Codex chats after restart. Try **Settings → Notifications → Ask test question** to check your alerts. To save Quick ask transcripts and drafts, enable **History → Keep chats after restart**.
+
+          [User guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/guide.md) · [Checks and benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/VERIFICATION.md)
+
+          $notes"
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
-            --title "Bindy $GITHUB_REF_NAME" --notes "Apple silicon beta for macOS 13+. Ad-hoc signature only, no Apple notarization. See the README for setup and source instructions." \
+            --title "Bindy $GITHUB_REF_NAME" --notes "$notes" \
             Bindy-*-mac-arm64.zip Bindy-*-mac-arm64.zip.sha256 Bindy-Interactive.html bindy.rb

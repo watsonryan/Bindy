@@ -5,7 +5,8 @@ const { randomUUID } = require('node:crypto');
 const { privateDir } = require('./pipe.cjs');
 
 const DEFAULT = 'CommandOrControl+Shift+Space';
-const defaults = { quick:DEFAULT, jump:'CommandOrControl+Shift+Enter', dashboard:'CommandOrControl+Shift+B' };
+const defaults = { quick:DEFAULT, jump:'CommandOrControl+Shift+Enter', dashboard:'CommandOrControl+Shift+B',
+  review:'CommandOrControl+Alt+B', capture:'CommandOrControl+Alt+4',selection:'CommandOrControl+Shift+S' };
 function valid(value) {
   if (typeof value !== 'string' || value.length > 64) return false;
   if (value === '') return true; // An explicit Off setting survives restart.

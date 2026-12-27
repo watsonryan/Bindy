@@ -13,6 +13,7 @@ const dist=path.join(root,'dist');
 const arch=process.env.BINDY_ARCH || process.arch;
 if (process.platform!=='darwin' || !['arm64','x64'].includes(arch)) throw Error('Build on macOS for arm64 or x64.');
 const identity=process.env.BINDY_SIGN_IDENTITY;
+const notarized=!!(identity && process.env.BINDY_NOTARY_PROFILE);
 if (process.env.BINDY_NOTARY_PROFILE && !identity) throw Error('Set BINDY_SIGN_IDENTITY to notarize a signed build.');
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'bindy-package-'));
 const staging=path.join(tmp,'app');
@@ -20,6 +21,8 @@ fs.mkdirSync(dist,{recursive:true});
 const archive='Bindy-'+pkg.version+'-mac-'+arch+'.zip';
 try {
   for (const item of ['src','ui','package.json','LICENSE','node_modules/ws',
+    'node_modules/katex/LICENSE','node_modules/katex/dist/katex.min.js',
+    'node_modules/katex/dist/katex.min.css','node_modules/katex/dist/fonts',
     'bin/bindy-node','bin/bindyctl','bin/setup.cjs','bin/notify.cjs','bin/doctor.cjs','bin/demo-alert.cjs']) {
     fs.cpSync(path.join(root,item),path.join(staging,item),{recursive:true,filter:f=>path.basename(f)!=='.DS_Store'});
   }
@@ -42,6 +45,7 @@ try {
       const file=path.join(buildPath,'package.json');
       const manifest=JSON.parse(fs.readFileSync(file,'utf8'));
       manifest.version=pkg.version;
+      manifest.bindyNativeUpdates=notarized;
       manifest.bin={bindyctl:'./bin/bindyctl'};
       fs.writeFileSync(file,JSON.stringify(manifest,null,2)+'\n');
     }],
@@ -66,6 +70,14 @@ try {
   fs.copyFileSync(path.join(tmp,archive),file);
   const sha=createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   fs.writeFileSync(file+'.sha256',sha+'  '+archive+'\n');
+  if (notarized) {
+    const updates=require('../src/updates.cjs');
+    const feed=require('./release-info.cjs').feedPath(dist,sha,arch);
+    const metadata=updates.manifest(pkg.version,arch,fs.statSync(file).size,sha);
+    fs.mkdirSync(path.dirname(feed),{recursive:true});
+    fs.writeFileSync(feed,JSON.stringify(metadata,null,2)+'\n');
+    console.log('Attach '+path.relative(root,feed)+' to the same GitHub release as the ZIP.');
+  }
   console.log(sha+'  '+archive);
   console.log(identity ? 'Signed using the configured identity.' : 'Ad-hoc signature only. This build has no Apple notarization.');
 } finally {fs.rmSync(tmp,{recursive:true,force:true});}

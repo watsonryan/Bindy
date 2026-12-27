@@ -40,10 +40,17 @@ if (!process.versions.electron) {
     menu=options;
     return {hasTray:true,connection(){},setCount:n=>{count=n;},observed(){},notificationsChanged(){},dispose(){}};
   };
+  let finish,copied;
+  require('electron').clipboard.writeText=text=>{copied=text;};
+  const headline='Bindy lets you walk away from your AI coding agents without losing track of them.';
+  const response='**'+headline+'**\n\n<b>Inert reply</b>\n\n`**literal**`\n\n\\[\n'+
+    require('./fixtures/equations.cjs').display[1]+'\n\\]';
   require('../src/runner.cjs').run=options=>{
     turns++;
     assert.equal(options.prompt,'A fixture');
-    return {done:Promise.resolve({session:'fixture',text:'<b>Inert reply</b>'})};
+    options.onEvent({type:'delta',text:'**'+headline.slice(0,15)});
+    options.onEvent({type:'delta',text:headline.slice(15)+'**'});
+    return {done:new Promise(resolve=>{finish=()=>resolve({session:'fixture',text:response});})};
   };
   app.on('browser-window-created',(_,win)=>{
     win.show=win.showInactive=()=>{ visible=true; };
@@ -66,12 +73,22 @@ if (!process.versions.electron) {
   app.whenReady().then(async()=>{
     const store=menu.notifications;
     store.change({type:'snooze',minutes:15});
+    assert.equal(menu.previewPersonality().ok,false,'snooze blocks a preview without waking Bindy');
     post('Build finished.');
     post('Which replay?');
     await until(()=>count===1 && store.snapshot().history.length===2,'suppressed inbox');
     assert(!panel && !visible);
     store.change({type:'resume'});
     assert(!panel && !visible);
+    assert.equal(menu.previewPersonality().ok,true);
+    await until(()=>panel && visible,'explicit preview while idle');
+    await wait("compact && (!!$('buddy').dataset.gesture || document.documentElement.dataset.still==='true')");
+    assert.equal(turns,0);
+    assert.equal(store.snapshot().history.length,2,'preview is separate from the inbox');
+    store.change({type:'dnd',enabled:true});
+    await until(()=>!visible,'DND ends preview');
+    await wait("!$('buddy').dataset.gesture");
+    store.change({type:'resume'});
     menu.onAlerts();
     await wait("!compact && !$('alertList').hidden && $('alertRows').children.length===1");
     await js("$('alertRows').firstElementChild.click(); $('projectMute').click()");
@@ -89,15 +106,35 @@ if (!process.versions.electron) {
     menu.quickAsk();
     await wait("!compact && !$('chat').hidden");
     await js("$('prompt').value='A fixture'; $('send').click()");
+    await wait("!!$('history').querySelector('strong')");
+    assert.equal(await js("$('history').querySelector('strong').textContent"),headline);
+    finish();
     await wait("$('status').textContent==='Done'");
+    const formatted=async()=>{
+      assert.equal(await js("$('history').querySelector('strong')?.textContent"),headline);
+      assert.equal(await js("$('history').querySelector('code')?.textContent"),'**literal**');
+      assert.equal(await js("$('history').querySelector('b')"),null);
+      await wait("$('history').querySelectorAll('.katex-display').length===1");
+      assert(await js("!$('expandReply').hidden"));
+      assert.equal(await js("latest"),response);
+    };
+    await formatted();
+    await js("$('expandReply').click()");
+    await wait("$('reader').open && innerWidth>500 && !!$('readerBody').querySelector('.katex-display')");
+    await js("$('readerCopy').click()");
+    await until(()=>copied===response,'original TeX copied from the expanded view');
+    copied=null;
+    await js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+    await wait("!$('reader').open && !compact && innerWidth===432");
     await js("$('prompt').value='Keep this draft'; $('prompt').setSelectionRange(2,6); $('min').click()");
     await until(()=>!panel,'release of idle renderer',21000);
     assert(!visible);
     assert.equal(store.snapshot().history.length,4);
     menu.quickAsk();
     await wait("!compact && !$('chat').hidden && $('prompt').value==='Keep this draft'");
-    assert.equal(await js("latest"),'<b>Inert reply</b>');
-    assert.equal(await js("$('history').querySelector('b')"),null);
+    await formatted();
+    await js("$('copy').click()");
+    await until(()=>copied===response,'original Markdown copied after sleep');
     assert.equal(await js("$('history').children.length"),2);
     assert.equal(await js("$('session').textContent"),'Same thread');
     assert.equal(turns,1);
@@ -115,6 +152,13 @@ if (!process.versions.electron) {
       await until(()=>store.snapshot().history.length===7 && count===2,'three quiet alerts, two pending requests');
       assert(!visible,'the focused pane should stay quiet');
       assert(store.snapshot().history.slice(0,3).every(entry=>entry.focused && entry.silenced));
+      await until(()=>!panel,'release of renderer with passive alerts',12000);
+      assert.equal(count,2,'pending alerts remain while the renderer sleeps');
+      menu.onAlerts();
+      await wait("!compact && !$('alertList').hidden && $('alertRows').children.length===2");
+      assert.equal(store.snapshot().history.length,7,'restoring the inbox does not replay alerts');
+      await js("$('min').click()");
+      await until(()=>!visible,'return to idle');
       postPane(other,{hook_event_name:'Stop',last_assistant_message:'Other pane.'});
       await wait("!compact && shown?.text==='Other pane.'");
       assert(visible && !store.snapshot().history[0].silenced);

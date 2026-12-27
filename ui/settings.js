@@ -19,6 +19,23 @@ const keyRows={
   jump:{record:$('jumpRecord'),off:$('jumpOff'),reset:$('jumpReset'),help:$('jumpHelp')},
   dashboard:{record:$('dashboardRecord'),off:$('dashboardOff'),reset:$('dashboardReset'),help:$('dashboardHelp')}
 };
+const extraKeys={review:['Review decisions','Work through pending requests.'],
+  capture:['Capture screenshot','Mark up an area before sharing.'],
+  selection:['Send selected text','Review a selection before sending.']};
+for (const [name,[title]] of Object.entries(extraKeys)) {
+  const row=$('dashboardRow').cloneNode(true);
+  row.id=name+'Row';
+  row.querySelector('b').textContent=title;
+  const controls={};
+  for (const suffix of ['Record','Off','Reset','Help']) {
+    const element=row.querySelector('#dashboard'+suffix);
+    element.id=name+suffix;
+    if (suffix!=='Help') element.setAttribute('aria-label',suffix+' shortcut for '+title);
+    controls[suffix.toLowerCase()]=element;
+  }
+  keyRows[name]=controls;
+  $('dashboardRow').parentElement.append(row);
+}
 function binding(name) {
   return state.shortcuts?.[name] || (name==='quick' ? state : null);
 }
@@ -41,7 +58,7 @@ function showKey() {
       : !key.shortcut ? 'Shortcut off. Use the menu bar.'
       : !key.registered ? 'Shortcut unavailable. Choose another.'
       : name==='quick' ? 'Ask a separate question.'
-      : name==='jump' ? 'Find the newest pending request.' : 'See active and recent sessions.';
+      : name==='jump' ? 'Find the newest pending request.' : extraKeys[name]?.[1] || 'See active and recent sessions.';
   }
 }
 function observed(seen) {
@@ -56,42 +73,105 @@ function showConnection(connection) {
   const label={interactive:'Interactive',alerts:'Notifications only',offline:'Alerts offline'}[connection.state];
   pill($('online'),connection.needsReview?'Finish setup':label,!connection.needsReview && connection.state==='interactive'?'ok':'warn');
   $('connection').textContent=connection.detail;
+  $('alertConnection').textContent=connection.state==='offline'?'Alert listener offline. Restart Bindy to reconnect.':
+    connection.needsReview?'Some Codex hooks still need your permission.':
+    connection.state==='interactive'?'Listening for alerts. Live replies connected.':
+    'Listening for alerts. No active Codex reply connection.';
 }
+function showUpdates(value) {
+  if (!state || !value) return;
+  state.updates=value;
+  const {native,automatic,version,available}=value;
+  $('versionLabel').textContent='Bindy '+version;
+  $('automaticUpdates').checked=automatic;
+  $('automaticLabel').textContent=native?'Download updates automatically':'Check automatically';
+  $('automaticInfo').textContent=native?'Check GitHub daily and install signed updates on quit.':'Check GitHub daily. No session data is sent.';
+  $('updateCheck').disabled=['checking','downloading','ready'].includes(value.state);
+  $('updateCheck').textContent=value.state==='available'?'View release':native?'Check & download':'Check for updates';
+  $('updateStatus').textContent=({
+    idle:native?'Signed updates install on quit.':'Manual installation for this build.',
+    checking:'Checking GitHub…',downloading:'Downloading '+available+'…',
+    available:available+' is available.',ready:'Ready to install on quit.',
+    current:'Up to date.',error:'Couldn’t check or download. Try again later.'
+  })[value.state];
+}
+async function updateAction(value) {
+  try { showUpdates(await api.updates(value)); }
+  catch (err) { showUpdates(state.updates);error(err.message); }
+}
+api.updatesChanged?.(showUpdates);
+$('updateCheck').onclick=()=>updateAction(state.updates.state==='available'?'view':'check');
+$('automaticUpdates').onchange=e=>updateAction(e.currentTarget.checked);
 function render(next) {
   state=next;
+  showUpdates(next.updates);
   showAppearance(state.appearance);
   showConnection(state.connection);
-  $('login').checked=state.login;
-  $('login').disabled=!!state.loginError;
+  $('welcomeLogin').checked=$('login').checked=state.login;
+  $('welcomeLogin').disabled=$('login').disabled=!!state.loginError;
   $('privacy').textContent=state.private?'Previews are hidden.':'';
   showKey();
   observed(state.seen);
   error(state.loginError);
 }
-function showAppearance({theme,accent,animate,hideIdle}) {
+const personalityDescriptions={
+  professional:'Subtle movement and straightforward alerts.',
+  friendly:'Expressive reactions and an occasional joke.',
+  chaotic:'More antics, more jokes, more paperclip.'
+};
+function showAppearance({theme,accent,animate,hideIdle,personality}) {
+  $('welcomeIdle').checked=hideIdle;
   const root = document.documentElement;
   root.dataset.theme=theme;
   root.dataset.accent=accent;
+  const selections={theme,accent,personality};
   for (const radio of $('appearance').querySelectorAll('[type=radio]'))
-    radio.checked=radio.value===(radio.name==='theme' ? theme : accent);
+    radio.checked=radio.value===selections[radio.name];
+  $('personality').hidden=!personality;
+  $('personalityHint').textContent=personalityDescriptions[personality] || '';
+  $('personalityStatus').textContent='';
   $('animate').checked=animate;
   $('hideIdle').checked=!!hideIdle;
   $('hideIdle').closest('label').hidden=hideIdle===undefined;
+  motionHint();
 }
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const preview=$('personalityPreview');
+let savingAppearance=false, previewing=false;
 function motionHint() {
-  $('motionHint').textContent=reduced.matches?'Motion is off in your system settings.':'Turn off for a still companion.';
+  const disabled=reduced.matches?'Motion is off in your system settings.':
+    !$('animate').checked?'Turn on animation to preview reactions.':'';
+  $('motionHint').textContent=disabled || 'Turn off for a still companion.';
+  preview.disabled=!!disabled || savingAppearance || previewing;
+  preview.title=disabled || 'Preview a reaction on the paperclip';
 }
-motionHint();
 reduced.addEventListener('change',motionHint);
+preview.onclick=async ()=>{
+  if (preview.disabled) return;
+  previewing=true;
+  motionHint();
+  const status=$('personalityStatus');
+  status.textContent='';
+  try {
+    const result=await api.previewPersonality();
+    if (!result.ok) status.textContent=result.error;
+  } catch (e) { status.textContent=e.message; }
+  finally {
+    previewing=false;
+    motionHint();
+  }
+};
 $('appearance').onchange=async ({target})=>{
   const key=target.name;
   const next={...state.appearance,[key]:target.type==='checkbox'?target.checked:target.value};
   const fields=$('appearance').querySelectorAll('input');
+  savingAppearance=true;
+  motionHint();
   for (const field of fields) field.disabled=true;
   try { state.appearance=await api.appearance(next); error(); }
   catch(e) { error(e.message); }
   finally {
+    savingAppearance=false;
     showAppearance(state.appearance);
     for (const field of fields) field.disabled=false;
     target.focus({preventScroll:true});
@@ -227,6 +307,34 @@ $('testPopup').onclick=async()=>{
     },2500);
   }
 };
+function showTest() {
+  if (!state) return;
+  const pending=state.testState==='pending';
+  const paused=notificationState?.dnd || notificationState?.until;
+  const unavailable=!api.testQuestion || state.testState==='unavailable';
+  const test=pending && notificationState?.history.find(e=>e.localTest);
+  $('testQuestion').disabled=unavailable || (!pending && !!paused);
+  $('testQuestion').textContent=pending?'Open inbox':'Ask test question';
+  $('testQuestionResult').textContent=unavailable?'Replies are off in this mode.':
+    test && ['failed','review','pinned','chat','inbox'].includes(test.outcome)?delivery(test)+' Open the inbox to reply.':
+    pending?'Answer in the paperclip or open the inbox within two minutes.':
+    paused?'Resume pop-ups below to try a question.':
+    state.testState==='answered'?'Reply received. Your test answer stayed in Bindy.':
+    state.testState==='expired'?'The test expired without a reply. Try again.':
+    state.testState==='failed'?'The test could not finish. Try again.':
+    'Test the paperclip locally. No agent receives your reply.';
+}
+api.testChanged?.(value=>{
+  if (!state) return;
+  state.testState=value;
+  showTest();
+});
+$('testQuestion').onclick=async()=>{
+  $('testQuestion').disabled=true;
+  try { await api.testQuestion(); showTest(); }
+  catch (e) { showTest(); $('testQuestionResult').textContent=e.message; }
+};
+$('checkSetup').onclick=()=>selectTab('setup');
 function lockHooks(disabled) {
   $('refresh').disabled=disabled;
   for (const button of document.querySelectorAll('[data-hook]')) button.disabled=disabled;
@@ -314,9 +422,13 @@ for (const [name,{record,off,reset}] of Object.entries(keyRows)) {
     change(name,[...mods,key].join('+'));
   };
 }
-$('login').onchange=async()=>{
-  const desired=$('login').checked;
-  $('login').disabled=true;
+$('welcomeKeys').onclick=()=>selectTab('general');
+$('welcomeIdle').onchange=()=>{
+  if ($('hideIdle').checked!==$('welcomeIdle').checked) $('hideIdle').click();
+};
+$('welcomeLogin').onchange=$('login').onchange=async e=>{
+  const desired=e.currentTarget.checked;
+  $('welcomeLogin').disabled=$('login').disabled=true;
   try { render(await api.login(desired)); } catch(e) { render(state); error(e.message); }
 };
 $('done').onclick=()=>api.close();
@@ -358,6 +470,42 @@ $('tabs').onkeydown=e=>{
 const clock=new Intl.DateTimeFormat([], {hour:'numeric',minute:'2-digit'});
 const day=new Intl.DateTimeFormat([], {month:'short',day:'numeric'});
 const kinds={question:['?','Question'],approval:['!','Approval'],done:['■','Turn ended']};
+function whyShown(entry) {
+  if (entry.localTest) return 'Shown on request. Local test only.';
+  const details=[];
+  if (entry.focus==='unavailable') details.push('Bindy could not identify the originating pane.');
+  if (entry.focus==='unconfirmed') details.push('Bindy could not confirm the originating pane was active.');
+  if (entry.minimumSeconds) {
+    if (entry.kind!=='done' || entry.failed) details.push('The duration filter applies only to successful turns.');
+    else if (entry.knownDuration) details.push('The turn met the '+entry.minimumSeconds+' second minimum.');
+    else details.push('Duration unknown, so Bindy skipped the time filter.');
+  }
+  return 'Shown. '+(details.join(' ') || 'No silence rule applied.');
+}
+function delivery(entry) {
+  const reasons={
+    dnd:'Do Not Disturb was on.', muted:'This project was muted.',
+    focused:'You were in the originating terminal pane.',
+    short:'The turn took less than '+entry.minimumSeconds+' seconds.'
+  };
+  const blocked=entry.cause==='snooze'?'Snoozed until '+clock.format(entry.until)+'.':reasons[entry.cause];
+  const message={
+    suppressed:blocked || 'Pop-ups were paused.',
+    shown:whyShown(entry),
+    grouped:'Shown with other sessions that finished together.',
+    review:'In the inbox while you reviewed decisions.',
+    chat:'In the inbox to keep Quick ask open.',
+    pinned:'In the inbox to leave another request on screen.',
+    inbox:'Added to the open inbox.',
+    duplicate:'Skipped a duplicate or outdated alert.',
+    restored:'Restored to the inbox without another pop-up.',
+    reminder:'Reminded you after you left the originating pane.',
+    reminderQueued:'Reminder added to the inbox while Bindy was open.',
+    failed:'Bindy could not display this alert. Check the inbox or terminal.',
+    unconfirmed:'Received. No pop-up confirmation from Bindy.'
+  }[entry.outcome] || blocked || '';
+  return message+(entry.uncertain?' Reply delivery uncertain. Check the terminal.':'');
+}
 function element(tag,cls,text) {
   const node=document.createElement(tag);
   node.className=cls;
@@ -380,6 +528,7 @@ function historyRow(entry) {
   const meta=element('div','meta',entry.app);
   if (entry.silenced) meta.append(element('span','quiet',entry.focused?'Focused pane':entry.short?'Short task':'Silenced'));
   body.append(top,meta);
+  body.append(element('small','delivery',delivery(entry)));
   if (entry.text) body.append(element('p','',entry.text));
   const project=element('div','row project','');
   project.append(element('span','name',''),element('button','mute',''));
@@ -459,6 +608,7 @@ function showNotifications(value) {
   $('pausedSetup').textContent=(dnd?'Do Not Disturb is on.':until?'Snoozed until '+clock.format(until)+'.':
     muted.length===1?'One project is muted.':muted.length+' projects are muted.')+' Open Notifications →';
   if ($('notifications').hidden) return;
+  showTest();
   $('dnd').checked=dnd;
   $('quietFocused').closest('label').hidden=!state.mac || value.private || value.quietFocused===undefined;
   $('quietFocused').checked=!!value.quietFocused;
@@ -474,7 +624,7 @@ function showNotifications(value) {
   $('total').textContent=history.length || '';
   $('clearHistory').hidden=$('history').hidden=!history.length;
   $('empty').hidden=!!history.length;
-  $('historyHint').textContent='Last 50 alerts, kept until you quit Bindy.'+
+  $('historyHint').textContent='Last 50 alerts Bindy received, kept until you quit. Shown means the paperclip rendered the alert.'+
     (value.private?' Private mode hides projects and previews.':'');
   const mutedIds=new Set(muted.map(project=>project.id));
   const names=new Map();
@@ -491,7 +641,11 @@ function showNotifications(value) {
     row.append(element('b','name',''),element('button','mute',''));
     return row;
   },(row,{name,id})=>setProject(row,id,distinct(name,id),true));
-  updateRows($('history'),history,historyRow,(row,{project,projectId})=>{
+  updateRows($('history'),history,historyRow,(row,entry)=>{
+    const {project,projectId}=entry;
+    const result=row.querySelector('.delivery');
+    result.textContent=delivery(entry);
+    result.dataset.issue=entry.outcome==='failed'||entry.uncertain===true;
     const line=row.querySelector('.project');
     line.hidden=!projectId || !project || value.private;
     if (!line.hidden) setProject(line,projectId,distinct(project,projectId),mutedIds.has(projectId));

@@ -102,6 +102,7 @@ if (!process.versions.electron) {
     const exec = s => win.webContents.executeJavaScript(s);
     const visible = selector => exec("!!document.querySelector(" + JSON.stringify(selector) + ")?.getClientRects().length");
     const click = selector => exec("document.querySelector(" + JSON.stringify(selector) + ").click()");
+    const key = key => exec('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{bubbles:true,cancelable:true,key:'+JSON.stringify(key)+'}))');
     async function until(fn,label) {
       for (let i=0; i<100; ++i) {
         if (await fn()) return;
@@ -223,6 +224,59 @@ if (!process.versions.electron) {
         await show('#deliveryWarning');
         assert.equal(replies.length,4);
         assert.equal(steers.length,1);
+        // Test keyboard review without registering a global key or touching a user's terminal.
+        win.webContents.send('open-review');
+        await show('#reviewQueue');
+        assert.match(await exec("$('reviewQueue').innerText"),/No requests/);
+        approval(A,21);
+        await show('#reviewOpen');
+        await key('Enter');
+        await show('#approveOnce');
+        await key('Enter');
+        await key('r');
+        await exec("window.previousOpen=openTerminal;window.previousTerm=shown.terminal;shown.terminal='Fixture';openTerminal=()=>{window.testTicket=shown.ticket};void 0");
+        await key('t');
+        assert(await exec('!!shown.ticket && window.testTicket===shown.ticket'),'terminal jump uses the selected request');
+        await exec('shown.terminal=window.previousTerm;openTerminal=window.previousOpen;void 0');
+        assert.equal(replies.length,4,'opening or replying cannot grant approval');
+        await click('#approveOnce');
+        await show('#reviewConfirm');
+        sockets.get(A).receive({id:22,method:'item/tool/requestUserInput',
+          params:{threadId:A,turnId,itemId:'q2',isBlocking:true,questions:[
+            {id:'y',question:'Which day?',isSecret:false,isOther:true,options:[]}
+          ]}});
+        await until(()=>exec('notices.some(n=>n.action?.questions?.[0]?.id==="y")'),'second queued question');
+        await exec("window.oldConfirm=$('reviewConfirm');void 0");
+        await key('j');
+        await key('r');
+        await show('.answerText');
+        assert(await exec("document.activeElement.matches('.answerText')"));
+        await type('Wednesday');
+        await key('s');
+        assert(await visible('.answerText'),'typing never skips another request');
+        await exec('document.activeElement.blur()');
+        await key('k');
+        await key('Enter');
+        await show('#approveOnce');
+        await exec('window.oldConfirm.click()');
+        assert.equal(replies.length,4,'a stale confirmation must never authorize anything');
+        await key('s');
+        await key('r');
+        assert.equal(await exec('document.activeElement.value'),'Wednesday');
+        await click('#replySubmit');
+        await until(()=>replies.length===5,'keyboard draft submitted');
+        assert.equal(replies[4].id,22);
+        await show('#reviewRevisit');
+        await click('#reviewRevisit');
+        await key('Enter');
+        await click('#approveOnce');
+        await show('#reviewConfirm');
+        await click('#reviewConfirm');
+        await until(()=>replies.length===6,'explicit review confirmation');
+        assert.deepEqual(replies[5],{thread:A,id:21,result:{decision:'accept'}});
+        await until(()=>exec("$('reviewQueue').innerText.includes('No requests')"),'queue empty');
+        await key('Escape');
+        await until(()=>exec('compact && !review.active'),'leaving review');
         assert(!methods.some(m => /^(thread\/(start|fork|queue)|turn\/start)/.test(m)));
         console.log('Interactive routing passed. Two threads, one project and overlapping request IDs.');
         app.quit();
