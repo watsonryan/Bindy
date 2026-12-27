@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-XB2gwkV5kW8OEhS7brAvpGMyVepV1m7iavkNFBrWT7g=' 'sha256-c5oLxjyHweNDsM4qLY905sYvnngIG9yUWhhBuQ/Z3Dc=' 'sha256-RupmQ5vOtjeo2YcXfnxvPPmv2sXTLfO8kVMpHNtLX+Y=' 'sha256-vuI863xOdlMXdmhK1ywE0oPvbPh99YfxSQ+ObgBq4yk='; style-src 'sha256-GHYBDhAaEjIsGnsAHFEiTRmZ/imlDQa4TPbOqJrP6VE='; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-XB2gwkV5kW8OEhS7brAvpGMyVepV1m7iavkNFBrWT7g=' 'sha256-y7BBkhsZ1liiJ4emKhmx1lJ0iVHFWKatS7I0rISAfSA=' 'sha256-RupmQ5vOtjeo2YcXfnxvPPmv2sXTLfO8kVMpHNtLX+Y=' 'sha256-vuI863xOdlMXdmhK1ywE0oPvbPh99YfxSQ+ObgBq4yk='; style-src 'sha256-GHYBDhAaEjIsGnsAHFEiTRmZ/imlDQa4TPbOqJrP6VE='; img-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Try Bindy · A desktop paperclip for Codex and Claude Code</title>
   <meta name="description" content="Try scripted terminal questions, command reviews and Quick ask right in the browser.">
   <link rel="icon" href="icon.png">
@@ -607,6 +607,9 @@ class Inbox {
           x.turnId === n.turnId && x.kind === 'approval')) this.dismiss(x);
       }
     }
+    // A quiet completion belongs in history only. Process its turn above so
+    // an obsolete approval preview cannot linger or reappear afterwards.
+    if (n.silenced && n.kind === 'done' && !n.ticket && !n.receipt) return false;
     if (n.ticket) {
       if (this.#recent.has('ticket:' + n.ticket) || this.items.some(x => x.ticket === n.ticket)) return false;
       // Only a matching call within the same turn identifies a passive echo.
