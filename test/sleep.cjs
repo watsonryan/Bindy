@@ -59,6 +59,9 @@ if (!process.versions.electron) {
   const post=(text,cwd='/test/first/orbit')=>assert(send(normalize('codex',{
     hook_event_name:'Stop',cwd,session_id:cwd,last_assistant_message:text
   })));
+  const current = 'w0t1p0:11111111-2222-4333-8444-555555555555';
+  const other = 'w0t1p1:ffffffff-2222-4333-8444-555555555555';
+  require('../src/iterm.cjs').isFocused = async route=>route.target===current;
   require('../src/main.cjs');
   app.whenReady().then(async()=>{
     const store=menu.notifications;
@@ -99,6 +102,25 @@ if (!process.versions.electron) {
     assert.equal(await js("$('session').textContent"),'Same thread');
     assert.equal(turns,1);
     assert(!fs.readFileSync(path.join(process.env.BINDY_HOME,'notifications.json'),'utf8').includes('Keep this draft'));
+    if (process.platform==='darwin') {
+      await js("$('min').click()");
+      await until(()=>!visible,'hidden before focus check');
+      store.change({type:'quietFocused',enabled:true});
+      const postPane = (target,hook)=>assert(send(normalize('codex',{
+        cwd:'/test/active',session_id:target,...hook
+      },{TERM_PROGRAM:'iTerm.app',ITERM_SESSION_ID:target})));
+      postPane(current,{hook_event_name:'Stop',last_assistant_message:'Complete.'});
+      postPane(current,{hook_event_name:'PermissionRequest',tool_name:'Bash',tool_input:{description:'Test permission'}});
+      postPane(current,{hook_event_name:'PreToolUse',tool_name:'request_user_input',tool_input:{questions:[{title:'Test input?'}]}});
+      await until(()=>store.snapshot().history.length===7 && count===2,'three quiet alerts, two pending requests');
+      assert(!visible,'the focused pane should stay quiet');
+      assert(store.snapshot().history.slice(0,3).every(entry=>entry.focused && entry.silenced));
+      postPane(other,{hook_event_name:'Stop',last_assistant_message:'Other pane.'});
+      await wait("!compact && shown?.text==='Other pane.'");
+      assert(visible && !store.snapshot().history[0].silenced);
+      assert.equal(turns,1,'the focus check cannot send a response');
+      console.log('Focused pane integration passed. Questions, approvals, completions and another pane in the same folder.');
+    }
     console.log('Sleep integration passed. Quiet inbox, mute by path, renderer release, chat and draft recovery.');
     app.quit();
   }).catch(err=>{console.error(err);app.exit(1);});

@@ -1,6 +1,8 @@
 'use strict';
 const path = require('node:path');
+const { execFile } = require('node:child_process');
 const { projectInfo } = require('./events.cjs');
+const { canTarget, canLocate } = require('./terminal.cjs');
 
 // Only inspect this user's foreground Codex clients, without arguments,
 // terminal contents or environment variables. Folder paths stay in this process.
@@ -25,10 +27,30 @@ async function clients(projectId, run) {
   return [...devices];
 }
 
-async function reveal(event, exec) {
-  const run = (file,args,timeout=1800) => new Promise((resolve,reject)=>{
-    exec(file,args,{timeout,encoding:'utf8'},(error,out)=>error ? reject(error) : resolve(out));
+function commands(exec, signal) {
+  return (file,args,timeout=1800) => new Promise((resolve,reject)=>{
+    signal?.throwIfAborted();
+    exec(file,args,{timeout,signal,encoding:'utf8'},(error,out)=>error ? reject(error) : resolve(out));
   });
+}
+
+// The shared server can report the same ID for several Codex clients. Only
+// silence an alert if the project also identifies one foreground terminal.
+async function isFocused(event, exec=execFile) {
+  if (!canTarget(event) || !(canLocate(event) || event.provider==='claude')) return false;
+  const signal = AbortSignal.timeout(600);
+  const run = commands(exec, signal);
+  try {
+    const devices = event.provider==='codex' ? await clients(event.projectId,run) : [];
+    if (event.provider==='codex' && devices.length !== 1) return false;
+    const result = await run('/usr/bin/osascript', ['-l','JavaScript',path.join(__dirname,'focused-iterm.js'),
+      event.target.split(':')[1], ...devices]);
+    return !signal.aborted && result.trim() === 'focused';
+  } catch { return false; }
+}
+
+async function reveal(event, exec) {
+  const run = commands(exec);
   try {
     const devices = await clients(event.projectId,run).catch(()=>[]);
     const result = await run('/usr/bin/osascript', ['-l','JavaScript',path.join(__dirname,'reveal-iterm.js'),
@@ -38,4 +60,4 @@ async function reveal(event, exec) {
     return ['missing','ambiguous','offscreen','denied'].includes(code) ? code : false;
   } catch { return false; }
 }
-module.exports = { reveal };
+module.exports = { reveal, isFocused };

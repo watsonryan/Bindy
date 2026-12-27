@@ -143,12 +143,67 @@ test('resume cancels snooze and DND independently of project mutes', t=>{
   assert.equal(changes,before);
 });
 
+test('focused pane silence is opt-in for all alert types and keeps history', t=>{
+  const {open,file}=fixture(t);
+  const alert=notice();
+  fs.writeFileSync(file,JSON.stringify({dnd:false,until:0,muted:[]}),{mode:0o600});
+  const old=open();
+  assert.equal(old.snapshot().quietFocused,false);
+  assert.equal(old.shouldCheckFocus(alert),false);
+  assert.equal(old.record(alert,true),false);
+  old.change({type:'quietFocused',enabled:true});
+  const store=open();
+  assert.equal(store.snapshot().quietFocused,true);
+  for (const kind of ['approval','question','done']) {
+    const event={...alert,kind};
+    assert.equal(store.shouldCheckFocus(event),true);
+    assert.equal(store.record(event,true),true);
+  }
+  assert.equal(store.snapshot().history.length,3);
+  assert(store.snapshot().history.every(entry=>entry.silenced && entry.focused));
+  for (const kind of ['watch','closed']) assert.equal(store.shouldCheckFocus({kind}),false);
+  assert.equal(store.record({...alert,time:2},'maybe'),false);
+  assert.equal(store.record({...alert,time:3}),false);
+  assert.equal(store.snapshot().history[0].focused,undefined);
+  const priv=open({privateMode:true});
+  assert.equal(priv.snapshot().quietFocused,false);
+  assert.equal(priv.shouldCheckFocus(alert),false);
+  assert.equal(priv.record(alert,true),false);
+  assert.throws(()=>priv.change({type:'quietFocused',enabled:true}));
+  assert(!store.change({type:'quietFocused',enabled:false}).quietFocused);
+  assert.equal(store.record({...alert,time:4},true),false);
+  assert.equal(open().snapshot().quietFocused,false);
+  assert.doesNotMatch(fs.readFileSync(file,'utf8'),/private|history|Checks passed/);
+});
+
+test('DND, snooze and project mute skip focus checks independently', t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1_800_000_000_000});
+  const store=fixture(t).open();
+  const alert=notice();
+  store.change({type:'quietFocused',enabled:true});
+  store.change({type:'dnd',enabled:true});
+  assert(!store.shouldCheckFocus(alert));
+  store.record(alert,true);
+  assert.equal(store.snapshot().history[0].focused,undefined);
+  store.change({type:'resume'});
+  assert(store.shouldCheckFocus(alert));
+  store.change({type:'snooze',minutes:15});
+  assert(!store.shouldCheckFocus(alert));
+  t.mock.timers.tick(900000);
+  assert(store.shouldCheckFocus(alert));
+  store.change({type:'mute',projectId:alert.projectId});
+  assert(!store.shouldCheckFocus(alert));
+  assert(store.shouldCheckFocus(notice('/private/two/orbit')));
+  store.change({type:'unmute',projectId:alert.projectId});
+  assert(store.shouldCheckFocus(alert));
+});
+
 test('invalid edits and failed writes do not change active preferences', t=>{
   const {open,file} = fixture(t);
   const store=open();
   const before=store.snapshot();
   for (const value of [null,'yes',{type:'dnd',enabled:1},{type:'snooze',minutes:'15'},
-    {type:'snooze',minutes:1},{type:'mute',projectId:''},{type:'restart'}])
+    {type:'snooze',minutes:1},{type:'mute',projectId:''},{type:'restart'},{type:'quietFocused',enabled:'yes'}])
     assert.throws(()=>store.change(value));
   fs.mkdirSync(file);
   assert.throws(()=>store.change({type:'dnd',enabled:true}));

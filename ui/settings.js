@@ -273,7 +273,7 @@ function historyRow(entry) {
   when.title=stamp.toLocaleString();
   top.append(element('b','',label),when);
   const meta=element('div','meta',entry.app);
-  if (entry.silenced) meta.append(element('span','quiet','Silenced'));
+  if (entry.silenced) meta.append(element('span','quiet',entry.focused?'Focused pane':'Silenced'));
   body.append(top,meta);
   if (entry.text) body.append(element('p','',entry.text));
   const project=element('div','row project','');
@@ -314,6 +314,8 @@ function showNotifications(value) {
     muted.length===1?'One project is muted.':muted.length+' projects are muted.')+' Open Notifications →';
   if ($('notifications').hidden) return;
   $('dnd').checked=dnd;
+  $('quietFocused').closest('label').hidden=!state.mac || value.private || value.quietFocused===undefined;
+  $('quietFocused').checked=!!value.quietFocused;
   $('paused').hidden=!dnd && !until;
   pill($('quietStatus'),dnd?'Paused':until?'Snoozed until '+clock.format(until):'On',dnd || until?'warn':'ok');
   $('total').textContent=history.length || '';
@@ -345,6 +347,7 @@ function showNotifications(value) {
 async function updateNotifications(request) {
   if (changing) {
     $('dnd').checked=notificationState.dnd;
+    $('quietFocused').checked=!!notificationState.quietFocused;
     return;
   }
   changing=true;
@@ -362,6 +365,7 @@ async function updateNotifications(request) {
   }
 }
 $('dnd').onchange=()=>updateNotifications({type:'dnd',enabled:$('dnd').checked});
+$('quietFocused').onchange=()=>updateNotifications({type:'quietFocused',enabled:$('quietFocused').checked});
 $('notifications').onclick=e=>{
   const {action,projectId,minutes}=e.target.dataset;
   if (action) updateNotifications({type:action,projectId});

@@ -112,7 +112,7 @@ Codex replies need a terminal connected to the [shared app server](https://githu
 | **Original chat** or **Show** | Inspect a Codex thread ID or copy its resume command. Choose **Show iTerm tab** to jump across macOS Spaces. **Show iTerm** without “tab” can only bring the application forward. |
 | Escape, paperclip, **×** | Escape folds the bubble. Click the clip to toggle it, drag to move it, or click **×** to quit. |
 
-For a local Codex alert, **Show iTerm tab** may ask for macOS Automation access to iTerm. Only when you click, Bindy compares the saved pane ID with iTerm and checks the terminal devices and working directories of foreground Codex clients. This helps when the [shared Codex server gives hooks an old terminal ID](https://github.com/openai/codex/issues/64518). Bindy reads no terminal text and sends no keystrokes.
+For a local Codex alert, **Show iTerm tab** may ask for macOS Automation access to iTerm. When you click, Bindy compares the saved pane ID with iTerm and checks the terminal devices and working directories of foreground Codex clients. This helps when the [shared Codex server gives hooks an old terminal ID](https://github.com/openai/codex/issues/64518). Bindy reads no terminal text and sends no keystrokes.
 
 If the ID is stale, a single matching pane in the project folder is a best guess. Check the thread before you act. If several panes match and the ID can’t distinguish them, the alert stays open. Use **Original chat** to check the thread ID or copy its resume command. This lookup only changes which window you see. Replies and approvals still use the original request.
 
@@ -136,11 +136,15 @@ Quick ask starts in `~/.bindy/quick`. Codex requests a read-only shell sandbox b
 
 Open **Notification history** from the glasses menu or choose **Settings → Notifications**. Bindy remembers the last 50 questions, approval requests and completions in memory, including silenced alerts. Approval details stay out of history. Quitting Bindy clears history. **Clear history** leaves outstanding requests and project mutes alone.
 
+On macOS, turn on **Silence alerts for the focused iTerm pane** to skip pop-ups for questions, approvals and finished turns while you’re working in that pane. The setting starts off. History marks these alerts **Focused pane**. Pending Codex requests stay available under **Review alerts**. A waiting Claude Code hook returns control to the terminal. Bindy never answers or approves anything because of focus.
+
+With this option enabled, Bindy checks focus only when an eligible alert arrives. It looks for the selected pane in the frontmost, on-screen iTerm window. For Codex it also checks for a single foreground client in the project directory. If several clients share that folder, access is denied, or the check times out, the pop-up stays enabled. Other notification settings still apply. The focus check never switches windows or reads terminal text. Private mode disables it.
+
 - **Mute project** on an alert or history entry silences pop-ups from that exact working folder. Folders that share a name get a short identifying suffix. Symlink aliases and different subfolders are distinct. A local agent that supplies only a project label is grouped by that label.
 - **Do Not Disturb** pauses all new pop-ups until you resume. **Snooze** replaces it with a timer for 15 minutes, 30 minutes, 1 hour or 4 hours. Restarting Bindy keeps the remaining time. **Resume notifications** ends the pause without replaying old alerts. Project mutes remain in force.
 - **Review alerts** opens pending requests. History is read-only. Silencing never accepts or denies an action. For a silenced synchronous Claude hook, Bindy immediately returns control to the terminal.
 
-Bindy saves the timer, Do Not Disturb and muted folder names with hashed identifiers in `~/.bindy/notifications.json`. It saves no alert previews there. Private mode hides project controls and strips history text and folder names.
+Bindy saves the timer, Do Not Disturb, the focused-pane preference and muted folder names with hashed identifiers in `~/.bindy/notifications.json`. It saves no alert previews or iTerm pane IDs there. Private mode hides project controls and strips history text and folder names.
 
 <img src="assets/notifications.png" width="420" alt="Bindy Notifications with snooze, project mutes and a history of silenced alerts">
 

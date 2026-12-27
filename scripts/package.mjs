@@ -47,7 +47,7 @@ try {
     }],
     extendInfo:{
       LSUIElement:true,
-      NSAppleEventsUsageDescription:'Show iTerm tab uses window and pane IDs to find your Codex terminal across Spaces.'
+      NSAppleEventsUsageDescription:'Bindy uses window and pane IDs to show an iTerm tab or silence alerts for the focused pane when you enable that setting.'
     },
     // osx-sign reads runtime options per file. Ad-hoc binaries lack a Team ID,
     // so library validation would prevent them loading their own framework.

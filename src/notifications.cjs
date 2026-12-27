@@ -13,15 +13,16 @@ function load(file) {
     const stat = fs.lstatSync(file);
     if (stat.isFile() && stat.nlink === 1 && stat.uid === process.getuid() &&
         !(stat.mode & 0o077) && stat.size <= 65536) {
-      const {dnd,until,muted} = JSON.parse(fs.readFileSync(file,'utf8'));
+      const {dnd,until,muted,quietFocused} = JSON.parse(fs.readFileSync(file,'utf8'));
       if (typeof dnd === 'boolean' && Number.isSafeInteger(until) && until >= 0 &&
           until <= Date.now()+240*60000 && Array.isArray(muted) && muted.length <= maxMuted &&
           muted.every(m=>validId(m?.id) && m.name && clean(m.name,42) === m.name && !m.name.includes('/'))) {
-        return {dnd,until:!dnd && until > Date.now() ? until : 0,muted:muted.map(({id,name})=>({id,name}))};
+        return {dnd,until:!dnd && until > Date.now() ? until : 0,muted:muted.map(({id,name})=>({id,name})),
+          quietFocused:quietFocused===true};
       }
     }
   } catch { /* No usable settings. Leave alerts enabled. */ }
-  return {dnd:false,until:0,muted:[]};
+  return {dnd:false,until:0,muted:[],quietFocused:false};
 }
 
 function save(dir,file,prefs) {
@@ -65,13 +66,21 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
   function snapshot() {
     return {
       private:privateMode, dnd:prefs.dnd, until:prefs.until>Date.now() ? prefs.until : 0,
+      quietFocused:!privateMode && prefs.quietFocused,
       muted:privateMode ? [] : prefs.muted.map(m=>({...m})),
       history:Array.from(history.values(), e=>({...e})).reverse()
     };
   }
-  function record(event) {
+  function muted(event) {
+    return prefs.dnd || prefs.until>Date.now() || prefs.muted.some(m=>m.id===event.projectId);
+  }
+  function shouldCheckFocus(event) {
+    return !privateMode && prefs.quietFocused && ['approval','question','done'].includes(event?.kind) && !muted(event);
+  }
+  function record(event,focused=false) {
     if (!['approval','question','done','closed'].includes(event?.kind)) return false;
-    const silenced=prefs.dnd || prefs.until>Date.now() || prefs.muted.some(m=>m.id===event.projectId);
+    const quietPane=focused===true && shouldCheckFocus(event);
+    const silenced=quietPane || muted(event);
     if (event.kind==='closed') return silenced;
     const key=fingerprint(event);
     if (history.has(key)) return silenced;
@@ -82,7 +91,8 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
     const text=privateMode || event.kind==='approval' || !safeText(event.text,4096) ? '' : clean(event.text,208);
     const time=Number.isSafeInteger(event.time) && event.time>0 && event.time<=8640000000000000
       ? event.time : Date.now();
-    history.set(key,{id:randomUUID(),projectId,project,app,kind:event.kind,time,text,silenced});
+    history.set(key,{id:randomUUID(),projectId,project,app,kind:event.kind,time,text,silenced,
+      ...(quietPane && {focused:true})});
     if (history.size>50) history.delete(history.keys().next().value);
     onChange();
     return silenced;
@@ -99,6 +109,10 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
         if (typeof input.enabled!=='boolean') throw Error('Expected a Do Not Disturb preference.');
         next.dnd=input.enabled;
         next.until=0;
+        break;
+      case 'quietFocused':
+        if (privateMode || typeof input.enabled!=='boolean') throw Error('Focused pane setting unavailable.');
+        next.quietFocused=input.enabled;
         break;
       case 'snooze':
         if (![15,30,60,240].includes(input.minutes)) throw Error('Choose a snooze duration.');
@@ -131,7 +145,7 @@ function createNotifications({dir,privateMode=false,onChange=()=>{}}) {
     onChange();
     return snapshot();
   }
-  return {snapshot,record,change,dispose:()=>clearTimeout(timer)};
+  return {snapshot,shouldCheckFocus,record,change,dispose:()=>clearTimeout(timer)};
 }
 
 module.exports = {createNotifications};

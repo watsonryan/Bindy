@@ -64,6 +64,9 @@ class Inbox {
           x.turnId === n.turnId && x.kind === 'approval')) this.dismiss(x);
       }
     }
+    // A quiet completion belongs in history only. Process its turn above so
+    // an obsolete approval preview cannot linger or reappear afterwards.
+    if (n.silenced && n.kind === 'done' && !n.ticket && !n.receipt) return false;
     if (n.ticket) {
       if (this.#recent.has('ticket:' + n.ticket) || this.items.some(x => x.ticket === n.ticket)) return false;
       // Only a matching call within the same turn identifies a passive echo.

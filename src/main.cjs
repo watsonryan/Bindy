@@ -19,6 +19,8 @@ const { openCodex } = require('./transport.cjs');
 const { modelPicker } = require('./models.cjs');
 const models = modelPicker(stateDir());
 const { createNotifications } = require('./notifications.cjs');
+const { createFocusGate } = require('./focus.cjs');
+const { isFocused } = require('./iterm.cjs');
 const { appearanceStore } = require('./appearance.cjs');
 const appearance = appearanceStore(stateDir());
 const legacy = !!process.env.BINDY_REPO;
@@ -46,6 +48,7 @@ function onState({active,detail}) {
   control?.connection(connection);
   if (live && win && !win.isDestroyed()) win.webContents.send('connection-changed',connection);
 }
+const routeAlert = createFocusGate({probe:isFocused,deliver});
 const allowApproval = require('./events.cjs').createApprovalFilter();
 const bridge = createLive({ openCodex, emit:receive, onState });
 const claude = createClaude({ emit:receive, onObserved:event=>control?.observed(event) });
@@ -102,8 +105,11 @@ function receive(event) {
   if (closing || !allowApproval(event)) return;
   if (event.provider==='codex') control?.observed(event);
   delete event.previewKey;
-  const silenced = notifications.record(event);
-  if (silenced && event.kind === 'done' && !event.ticket) return;
+  routeAlert(event, mac && notifications.shouldCheckFocus(event));
+}
+function deliver(event,focused) {
+  if (closing) return;
+  const silenced = notifications.record(event,focused);
   // The optional Claude hook is synchronous. Quiet mode must not hold the
   // terminal open waiting for an invisible decision or grant permission.
   if (silenced && event.ticket && claude.has(event.ticket)) {

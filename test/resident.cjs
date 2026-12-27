@@ -63,7 +63,14 @@ if (!process.versions.electron) {
     if (requests.length === 1) return 'ambiguous';
     if (!native) return true;
     assert.equal(route.projectId, require('../src/events.cjs').projectInfo(process.env.BINDY_TEST_PROJECT).projectId);
-    return show(route);
+    const {isFocused} = require('../src/iterm.cjs');
+    assert.equal(await isFocused(route),false,'the Bindy fixture has focus');
+    const opened = await show(route);
+    if (opened === true) {
+      assert.equal(await isFocused(route),true,'the verified iTerm pane has focus');
+      console.log('Read-only native iTerm focus check passed before and after switching.');
+    }
+    return opened;
   };
 
   function notify(provider, event) {

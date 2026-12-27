@@ -215,6 +215,12 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     await js("$('setupTab').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))");
     await expect("!$('general').hidden");
     await click('#notificationsTab',"!$('notifications').hidden");
+    if (process.platform==='darwin') {
+      await click('#quietFocused',"notificationState.quietFocused && $('quietFocused').checked");
+      assert.equal(JSON.parse(fs.readFileSync(path.join(process.env.BINDY_HOME,'notifications.json'))).quietFocused,true);
+      assert(await js("historyRow({kind:'done',app:'Codex',time:Date.now(),silenced:true,focused:true}).querySelector('.quiet').textContent==='Focused pane'"));
+      await click('#quietFocused',"!notificationState.quietFocused && !$('quietFocused').checked");
+    } else assert(await js("$('quietFocused').closest('label').hidden"));
     await click('#dnd',"notificationState.dnd");
     assert(item('Do Not Disturb').checked);
     await click('#setupTab',"!$('pausedSetup').hidden");
