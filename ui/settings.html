@@ -11,10 +11,11 @@
 <body>
   <header>
     <div class="brand"><svg viewBox="0 0 44 30" aria-hidden="true"><path d="M2 11h4M38 11h4M19 13q3-3 6 0"/><circle cx="12" cy="15" r="8"/><circle cx="32" cy="15" r="8"/></svg>Bindy</div>
-    <span class="pill" id="online">Connecting…</span>
+    <button class="pill" id="online" title="Open alert setup">Connecting…</button>
   </header>
   <div id="tabs" role="tablist" aria-label="Settings" hidden>
     <button role="tab" id="generalTab" aria-controls="general" aria-selected="true">General</button>
+    <button role="tab" id="setupTab" aria-controls="setup" aria-selected="false" tabindex="-1">Setup</button>
     <button role="tab" id="notificationsTab" aria-controls="notifications" aria-selected="false" tabindex="-1">Notifications</button>
   </div>
   <p id="error" role="alert" hidden></p>
@@ -58,12 +59,26 @@
           <input id="animate" name="animate" type="checkbox" role="switch">
         </label>
       </section>
-      <div class="row heading"><h1>Terminal hooks</h1><button id="refresh">Refresh</button></div>
-      <p id="connection" role="status"></p>
+    </div>
+    <div id="setup" role="tabpanel" aria-labelledby="setupTab" hidden>
+      <div class="row"><h1>Terminal alerts</h1><button id="refresh">Check again</button></div>
+      <button id="pausedSetup" hidden></button>
       <section class="card" id="providers" aria-live="polite">
         <article id="codex">
           <div class="row"><b>Codex <span></span></b><span class="pill">Checking…</span></div>
           <p></p><small></small>
+          <div id="hookGuide" hidden>
+            <div id="nextStep" hidden>
+              <div class="row"><b id="stepTitle"></b><button id="copyHooks">Copy /hooks</button></div>
+              <ol>
+                <li>In your Codex prompt, type <code>/hooks</code> and press <kbd>Enter</kbd>.</li>
+                <li>Choose <strong id="stepEvent"></strong> and press <kbd>Enter</kbd>.</li>
+                <li>Highlight <strong id="stepLabel"></strong>. Check that the command runs Bindy’s <code>bin/notify.cjs</code>.</li>
+                <li id="stepKeys"></li>
+              </ol>
+            </div>
+            <ul id="checklist" aria-label="Codex alert status"></ul>
+          </div>
           <div class="actions" hidden><button data-hook="codex">Install</button><button data-hook="removeCodex">Remove</button></div>
         </article>
         <article id="claude">
@@ -75,6 +90,7 @@
         </article>
       </section>
       <p id="hookResult" role="status"></p>
+      <p id="connection" role="status"></p>
     </div>
     <div id="notifications" role="tabpanel" aria-labelledby="notificationsTab" hidden>
       <div class="row">
@@ -118,6 +134,10 @@
   </main>
   <footer>
     <p id="generalHelp">Only verified requests allow direct replies. Other alerts open in your terminal. <span id="privacy"></span></p>
+    <div id="setupHelp" hidden>
+      <button id="testPopup">Test pop-up</button>
+      <small id="testResult" role="status">Local preview only. No prompt is sent.</small>
+    </div>
     <p id="notificationsHelp" hidden>History is read-only. Clearing it leaves pending requests in your inbox.</p>
     <button id="done">Done</button>
   </footer>

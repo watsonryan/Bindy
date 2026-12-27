@@ -125,14 +125,16 @@ if (!process.versions.electron) {
         assert.equal(BrowserWindow.getAllWindows().length,2);
         const settings = expr=>prefs.webContents.executeJavaScript(expr);
         if (prefs.webContents.isLoading()) await new Promise(r=>prefs.webContents.once('did-finish-load',r));
+        await settings("$('setupTab').click()");
         for(let i=0;i<100 && !await settings("document.getElementById('codex').querySelector('p').textContent");i++) await sleep(60);
-        assert.match(await settings("document.body.innerText"),/No Bindy hooks found/);
+        assert.match(await settings("document.body.innerText"),/No Bindy hooks found|Install to get alerts/);
         assert.match(await settings("$('codex').querySelector('small').textContent"),/Last alert/);
         assert.equal(await settings("$('online').textContent"),'Notifications only');
         if (process.env.BINDY_TEST_CAPTURE) {
           const image=await prefs.webContents.capturePage();
           fs.writeFileSync(process.env.BINDY_TEST_CAPTURE,image.toPNG());
         }
+        await settings("$('generalTab').click()");
         await settings("$('record').click(); $('record').dispatchEvent(new KeyboardEvent('keydown',{key:'p',code:'KeyP',ctrlKey:true,altKey:true,shiftKey:true}))");
         await sleep(200);
         const newKey=process.platform==='darwin'?'Control+Alt+Shift+P':'CommandOrControl+Alt+Shift+P';

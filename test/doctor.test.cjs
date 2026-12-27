@@ -83,3 +83,25 @@ test('Doctor handles unavailable daemons and RPC errors without disclosing raw d
   assert(!failed.ok);
   assert.match(failed.output,/\/hooks/);
 });
+
+test('Doctor prioritizes completions and handles legacy, disabled and already trusted entries', async t=>{
+  const {hooks,env}=fixture(t);
+  const run=()=>check({result:{data:[{hooks}]}},env);
+  for (const h of hooks) h.trustStatus='untrusted';
+  const stop=hooks.find(h=>h.eventName==='stop');
+  const legacy=await run();
+  assert.match(legacy.output,/select Stop and press Enter/);
+  assert.match(legacy.output,/Unnamed hook/);
+  assert.match(legacy.output,/Press t on that entry/);
+  stop.statusMessage='Bindy · Turn finished';
+  stop.enabled=false;
+  stop.trustStatus='trusted';
+  const disabled=await run();
+  assert.match(disabled.output,/Bindy · Turn finished/);
+  assert.match(disabled.output,/Use Space/);
+  assert.doesNotMatch(disabled.output,/Press t /);
+  stop.enabled=true;
+  const partial=await run();
+  assert.match(partial.output,/Turn finished alerts are ready/);
+  assert.match(partial.output,/select PreToolUse/);
+});

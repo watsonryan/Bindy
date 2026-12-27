@@ -835,8 +835,9 @@ async function start() {
       const indicator = $('connection');
       indicator.hidden = false;
       indicator.dataset.state = status.state;
-      indicator.title = status.detail;
-      indicator.textContent = status.needsReview ? 'Review /hooks' : ({interactive:'Interactive', alerts:'Alerts only', offline:'Offline'})[status.state];
+      indicator.title = status.detail+' Open alert setup.';
+      indicator.onclick=()=>ui.settings?.('setup');
+      indicator.textContent = status.needsReview ? 'Finish setup' : ({interactive:'Interactive', alerts:'Alerts only', offline:'Offline'})[status.state];
     }
     updateConnection(data.connection);
     ui.connectionChanged?.(updateConnection);

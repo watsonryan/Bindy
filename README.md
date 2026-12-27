@@ -1,6 +1,6 @@
 # Bindy
 
-Bindy is a desktop paperclip for **Codex and Claude Code**. When one of your terminals needs a decision, Bindy shows the question or command and the session it came from. Reply in the bubble or return to that terminal.
+Bindy is a desktop paperclip for **Codex and Claude Code**. It pops up when a terminal finishes a turn, asks a question or needs approval. See which session needs you, then reply in the bubble or return to that terminal.
 
 [Try the interactive demo](https://watsonryan.github.io/Bindy/) · [User guide](docs/guide.md) · [Claude Code setup](docs/claude.md) · [MIT license](LICENSE)
 
@@ -30,16 +30,16 @@ brew trust --cask watsonryan/bindy/bindy
 brew install --cask watsonryan/bindy/bindy
 ```
 
-For Codex, install the CLI and sign in. Connect Bindy with
+## Get an alert when Codex finishes
 
-```sh
-bindyctl setup install codex
-bindyctl start
-```
+1. With the Codex CLI installed, open Bindy. Click the glasses in the menu bar and choose **Set up Codex alerts…** or **Settings & hook status… → Setup**. If the hooks are missing, click **Install** beside Codex.
+2. Click **Copy /hooks**. Start `codex` in your terminal, sign in if needed and paste `/hooks` at the Codex prompt. Press **Enter**.
+3. Select **Stop** and press **Enter**. Highlight **Bindy · Turn finished**. Older installs may say **Unnamed hook · new**. Check that the command runs your copy of Bindy’s `bin/notify.cjs` and ends in `codex --bindy-hook-v2`. Press **t** on that entry to trust it.
+4. Press **Esc** twice and ask Codex to “Reply with OK.” Bindy should pop up when the reply finishes. **Test pop-up** shows a local example only.
 
-Start a fresh Codex session, open `/hooks` and review the four Bindy commands. Trust only commands you recognize. From your project directory, run `bindyctl doctor` to check the connection and hook status.
+**Stop** is enough for completion alerts. [Set up all four Codex hooks](docs/guide.md#check-codex) for questions, approvals and session connections. On older versions of Bindy, look under **Settings & hook status… → Terminal hooks** and type `/hooks` directly in Codex.
 
-You can also open Bindy and choose **Settings & hook status** from the glasses menu. Choose **Install** for Codex or **Install alerts** for Claude Code. Claude’s **Enable replies** option turns on [interactive review](docs/claude.md). **Remove** disconnects a provider’s hooks.
+For [Claude Code](docs/claude.md), choose **Install alerts** in Settings. **Enable replies** turns on interactive review. **Remove** disconnects a provider’s hooks.
 
 You can use Quick ask without installing terminal hooks. Your provider’s usual usage charges still apply.
 

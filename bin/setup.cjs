@@ -7,6 +7,13 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
+const codexLabels = Object.freeze({
+  Stop: 'Bindy · Turn finished',
+  PreToolUse: 'Bindy · Questions',
+  PermissionRequest: 'Bindy · Approvals',
+  UserPromptSubmit: 'Bindy · Connect session'
+});
+
 function interpreter() {
   const wrapper = path.join(__dirname,'bindy-node');
   if (fs.existsSync(path.resolve(__dirname,'../../../MacOS/Bindy'))) return wrapper;
@@ -85,15 +92,16 @@ function plan(provider, action, env = process.env, review = false) {
   const command = [quote(runtime||process.execPath), quote(bridge), provider, '--bindy-hook-v2'].join(' ');
   const reviewCommand=cmd=>cmd.replace(/--bindy-hook-v2$/, '--bindy-claude-review');
   const all=codex?events:{...events,SessionEnd:null,Interrupt:null};
-  const groupFor=(event,cmd)=>{
+  const groupFor=(event,cmd,withLabel=codex)=>{
     const matcher=events[event];
     const cancel=event==='SessionEnd'||event==='Interrupt';
     const sync=interactive && (cancel||event==='PreToolUse'||event==='PermissionRequest');
     const handler={type:'command',command:sync?reviewCommand(cmd):cmd,
       timeout:sync?(cancel?2:65):3,...(!codex && !sync && {async:true})};
+    if (withLabel) handler.statusMessage = codexLabels[event];
     return {...(matcher && {matcher}), hooks:[handler]};
   };
-  let found = 0, recorded = null;
+  let found = 0, recorded = null, labeled = codex;
   const matches = new Set();
   for (const event of Object.keys(all)) {
     const groups = event in hooks ? hooks[event] : [];
@@ -109,11 +117,14 @@ function plan(provider, action, env = process.env, review = false) {
         found += group.hooks.length - other.length;
         const actual = group.hooks.find(h => owned(h, provider)).command;
         recorded ??= actual.replace(/--bindy-claude-review$/, '--bindy-hook-v2');
-        if (expectedGroup && isDeepStrictEqual(group,groupFor(event,recorded)))
+        // Codex includes statusMessage in its trust hash. Keep the exact old
+        // format in place on reinstall, even while repairing a missing event.
+        const unnamed = codex && isDeepStrictEqual(group,groupFor(event,recorded,false));
+        if (unnamed) labeled = false;
+        if (expectedGroup && (unnamed || isDeepStrictEqual(group,groupFor(event,recorded))))
           matches.add(event);
-        // Keep an exact existing group at its original index. A v2 upgrade
-        // should only append UserPromptSubmit, not reorder unrelated groups.
-        if (action === 'install' && !installed && isDeepStrictEqual(group, expectedGroup)) {
+        if (action === 'install' && !installed &&
+            ((unnamed && recorded === command) || isDeepStrictEqual(group, expectedGroup))) {
           keep.push(group);
           installed = true;
         }
@@ -130,12 +141,13 @@ function plan(provider, action, env = process.env, review = false) {
   const complete = found === Object.keys(events).length && matches.size === found;
   const configured = !found ? 'absent' : complete && validCommand(recorded, provider) ? 'installed' : 'partial';
   const changed = before !== JSON.stringify(data);
-  return { provider, file, source, configured, interactive, changed, data, events, command:recorded };
+  return { provider, file, source, configured, interactive, changed, data, events, command:recorded,
+    labeled:labeled && configured === 'installed' };
 }
 
 function inspectHooks(provider, env) {
-  const { file, configured, interactive, events, command, data } = plan(provider, 'status', env);
-  return { file, configured, interactive, events, command, disabled: provider === 'claude' && data.disableAllHooks === true };
+  const { file, configured, interactive, events, command, data, labeled } = plan(provider, 'status', env);
+  return { file, configured, interactive, events, command, labeled, disabled: provider === 'claude' && data.disableAllHooks === true };
 }
 
 function execute({ provider, file, source, configured, interactive, changed, data }, action) {
@@ -169,7 +181,12 @@ function main([action = 'install', target = 'codex', ...extra]) {
   providers.map(provider => plan(provider, action, process.env, target==='claude-interactive')).forEach(entry => execute(entry, action));
   if (action === 'install') {
     console.log('Restart the selected CLI and review Bindy’s commands in /hooks.');
-    if (providers.includes('codex')) console.log('Trust the Bindy hooks in Codex before using them.');
+    if (providers.includes('codex')) {
+      console.log('For turn alerts, select Stop in /hooks and press Enter.');
+      console.log('Select “' + codexLabels.Stop + '” or the older bin/notify.cjs entry ending in codex --bindy-hook-v2.');
+      console.log('Skip already trusted entries. Review the command and, if you recognize it, press lowercase t on that entry only.');
+      console.log('Repeat for PreToolUse (questions), PermissionRequest (approvals) and UserPromptSubmit (connect session).');
+    }
   }
   if (action === 'remove') console.log('Restart the selected CLI to unload the hooks.');
 }
@@ -178,4 +195,4 @@ if (require.main === module) {
   try { main(process.argv.slice(2)); }
   catch (e) { console.error(e.message); process.exitCode = 1; }
 }
-module.exports = { inspectHooks, main };
+module.exports = { inspectHooks, main, codexLabels };

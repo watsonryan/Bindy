@@ -34,10 +34,27 @@ input[role=switch]::before { display:block; content:""; background:white; width:
 input[role=switch]:checked::before { transform:translateX(14px) }
 #error { color:var(--danger); margin:0 24px 8px }
 #refresh { font-size:12px }
+#pausedSetup { color:var(--gold); background:var(--gold-bg); font-size:12px; text-align:left; width:100%; padding:8px 12px; border-radius:9px; margin:0 0 8px }
+#pausedSetup:hover { text-decoration:underline }
 #done { padding:7px 18px; border-radius:8px }
 footer { padding:12px 24px 16px; border-top:1px solid var(--line) }
 footer p { margin:0; max-width:330px }
-#connection { color:var(--muted); font-size:12px; margin:0 0 9px }
+#connection { color:var(--muted); font-size:12px; margin:9px 0 }
+#nextStep { background:var(--selected); border-radius:10px; padding:9px 12px; margin:12px 0 6px }
+#nextStep ol { padding:0 0 0 18px; font-size:13px; margin:6px 0 3px; line-height:1.5 }
+#nextStep li+li { margin-top:5px }
+#nextStep li::marker { color:var(--accent); font-weight:650 }
+#nextStep code,kbd,#checklist code { font-family:ui-monospace,monospace; font-size:12px }
+kbd { padding:0 4px; border:1px solid var(--border); border-radius:4px; background:var(--card) }
+#copyHooks,#testPopup,#codex [data-hook=codex] { font-size:12px; white-space:nowrap; padding:6px 9px; border-radius:7px; background:var(--action); color:white }
+#checklist { padding:0; margin:7px 0 0 }
+#checklist li { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) 66px; gap:5px; align-items:center; padding:7px 0; font-size:13px }
+#checklist li+li { border-top:1px solid var(--line) }
+#checklist code { color:var(--muted); overflow-wrap:anywhere }
+.checkStatus { justify-self:end; font-size:12px; font-weight:600; color:var(--gold) }
+.checkStatus.ready { color:var(--success) }
+#setupHelp { display:flex; gap:10px; align-items:center }
+#setupHelp small { margin:0 }
 #appearance .row { padding-block:9px }
 .themes,.swatches { display:flex; gap:4px }
 .themes { background:var(--subtle); border-radius:10px; padding:3px }

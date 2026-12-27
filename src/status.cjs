@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
-const { inspectHooks } = require('../bin/setup.cjs');
+const { inspectHooks, codexLabels } = require('../bin/setup.cjs');
 
 function findCli(name, env = process.env) {
   if (name !== 'codex' && name !== 'claude') return null;
@@ -113,21 +113,24 @@ function hookChecks(report, config) {
   // On macOS /var and /private/var often refer to the same config directory.
   let canonical;
   try { canonical = fs.realpathSync(config.file); } catch { return []; }
-  return Object.entries(config.events).map(([event, matcher]) => {
+  // Completion is useful on its own. Show it first, then the other alerts.
+  return Object.keys(codexLabels).map(event => {
+    const matcher = config.events[event];
     const expected = event[0].toLowerCase() + event.slice(1);
     const hooks = report.hooks.filter(h => h?.eventName === expected && h.source === 'user'
       && (h.sourcePath === config.file || h.sourcePath === canonical) && h.command === config.command);
     const [hook] = hooks;
-    if (hooks.length !== 1) return { name:expected, issue:hooks.length ? 'duplicate' : 'missing' };
+    // Pass only fixed, known titles to Settings, never the raw hook's text.
+    const label = hooks.length === 1 && hook.statusMessage === codexLabels[event] ? codexLabels[event] : '';
+    if (hooks.length !== 1) return { event, label, name:expected, issue:hooks.length ? 'duplicate' : 'missing' };
     if (hook.handlerType !== 'command' || hook.matcher !== matcher || hook.async === true ||
-        hook.timeoutSec !== 3 || typeof hook.enabled !== 'boolean') return { name:expected, issue:'mismatched' };
+        hook.timeoutSec !== 3 || typeof hook.enabled !== 'boolean') return { event, label, name:expected, issue:'mismatched' };
     const trust = ['trusted','untrusted','modified'].includes(hook.trustStatus) ? hook.trustStatus : 'unknown';
-    return { name:expected, enabled:hook.enabled, trust };
+    return { event, label, name:expected, enabled:hook.enabled, trust };
   });
 }
 
-function codexTrust(report, config) {
-  const checks = hookChecks(report, config);
+function codexTrust(checks) {
   if (!checks.length) return 'unknown';
   const states = new Set();
   for (const hook of checks) {
@@ -148,6 +151,7 @@ async function providerStatus(provider, { env = process.env, timeoutMs = 3500 } 
     file ? probe(file, env, timeoutMs) : null,
     discover ? probe(file, env, timeoutMs, 'hooks/list') : null
   ]);
+  const checks = discover ? hookChecks(report, config) : [];
   let trust = 'unknown', detail;
   if (configured === 'absent') detail = 'No Bindy hooks found.';
   else if (configured === 'partial') detail = 'Some hooks are missing or outdated. Run setup again.';
@@ -158,18 +162,18 @@ async function providerStatus(provider, { env = process.env, timeoutMs = 3500 } 
   } else if (!file) detail = 'CLI not found. Check your PATH.';
   else if (provider === 'claude') detail = 'Trust depends on the workspace. Check /hooks in Claude Code.';
   else {
-    trust = codexTrust(report, config);
+    trust = codexTrust(checks);
     detail = {
       trusted:'Codex lists all four Bindy hooks as enabled and trusted.',
-      partial:'Some Bindy hooks need review. Open /hooks in Codex.',
-      untrusted:'Review the Bindy commands in /hooks before trusting them.',
+      partial:'Some alerts still need your permission in Codex.',
+      untrusted:'Codex needs your permission before it can send alerts.',
       disabled:'Codex lists the Bindy hooks as disabled.',
       unknown:'Could not verify trust. Check /hooks in Codex.'
     }[trust];
   }
   if (provider==='claude' && configured==='installed' && !config.disabled)
     detail=(config.interactive?'Interactive review on. ':'Notifications only. ')+detail;
-  return { path:file, version, configured, trust, detail, interactive:!!config.interactive };
+  return { path:file, version, configured, trust, detail, interactive:!!config.interactive, checks };
 }
 
 async function getStatus(options) {

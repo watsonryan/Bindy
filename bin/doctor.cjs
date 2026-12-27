@@ -24,7 +24,7 @@ function report(entry, log, env) {
     return false;
   }
   let setup = false, review = false;
-  for (const {name, issue, enabled, trust} of checks) {
+  for (const {event:name, issue, enabled, trust} of checks) {
     if (issue) {
       log(name + '  ' + issue);
       setup = true;
@@ -34,7 +34,18 @@ function report(entry, log, env) {
     if (!enabled || trust !== 'trusted') review = true;
   }
   if (setup) log('Run '+setupCommand+', then restart Codex.');
-  if (setup || review) log('Open /hooks in Codex. Review the four Bindy commands, enable them and trust the ones you recognize.');
+  const stop = checks.find(h => h.event === 'Stop');
+  if (stop?.enabled && stop.trust === 'trusted') log('Turn finished alerts are ready.');
+  if (setup || review) {
+    const next = checks.find(h => !h.issue && (!h.enabled || h.trust !== 'trusted'));
+    if (next) {
+      log('In Codex, open /hooks, select '+next.event+' and press Enter.');
+      log('Highlight '+(next.label || 'Unnamed hook')+' and check that it runs this installation’s bin/notify.cjs.');
+      if (next.trust==='untrusted' || next.trust==='modified') log('Press t on that entry to trust it.');
+      if (!next.enabled) log('Use Space on the disabled entry to enable it.');
+      log('Open Bindy Settings → Setup to check each alert.');
+    } else log('Check the Bindy entries in /hooks in Codex.');
+  }
   return !setup && !review;
 }
 

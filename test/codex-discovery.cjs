@@ -6,6 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const assert = require('node:assert/strict');
 const { providerStatus } = require('../src/status.cjs');
+const { codexLabels } = require('../bin/setup.cjs');
 
 async function verify(dir) {
   const env = { HOME:dir, CODEX_HOME:path.join(dir, 'profile'), PATH:process.env.PATH, LANG:'C.UTF-8' };
@@ -20,8 +21,22 @@ async function verify(dir) {
   assert.ok(result.version, 'Could not read the Codex CLI version.');
   assert.equal(result.configured, 'installed');
   assert.equal(result.trust, 'untrusted', result.detail);
+  assert.equal(result.checks.length, 4);
+  assert.deepEqual(Object.fromEntries(result.checks.map(({ event, label }) => [event, label])), codexLabels);
   assert.equal(fs.readFileSync(file, 'utf8'), original);
-  console.log('Codex ' + result.version + ' discovered all four Bindy hooks as untrusted. No model prompts sent.');
+
+  // Older installations have the same commands but no status messages.
+  const legacy = JSON.parse(original);
+  for (const groups of Object.values(legacy.hooks)) delete groups[0].hooks[0].statusMessage;
+  const unnamed = JSON.stringify(legacy);
+  fs.writeFileSync(file, unnamed);
+  const older = await providerStatus('codex', { env, timeoutMs:15000 });
+  assert.equal(older.configured, 'installed');
+  assert.equal(older.trust, 'untrusted', older.detail);
+  assert.equal(older.checks.length, 4);
+  assert.ok(older.checks.every(check => check.label === ''));
+  assert.equal(fs.readFileSync(file, 'utf8'), unnamed);
+  console.log('Codex ' + result.version + ' discovered all four named and legacy Bindy hooks as untrusted. No model prompts sent.');
 }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bindy-codex-'));

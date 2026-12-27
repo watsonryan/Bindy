@@ -7,17 +7,48 @@ const {spawnSync}=require('node:child_process');
 const {setTimeout:pause}=require('node:timers/promises');
 if (!process.versions.electron) {
   const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'bindy-settings-')));
-  const env={PATH:process.env.PATH,HOME:dir,CODEX_HOME:path.join(dir,'codex'),CLAUDE_CONFIG_DIR:path.join(dir,'claude'),
+  const bin=path.join(dir,'bin');
+  const env={PATH:bin,HOME:dir,CODEX_HOME:path.join(dir,'codex'),CLAUDE_CONFIG_DIR:path.join(dir,'claude'),
     BINDY_HOME:dir,TMPDIR:dir,LANG:'C.UTF-8'};
   if (process.env.BINDY_TEST_CAPTURE) env.BINDY_TEST_CAPTURE=process.env.BINDY_TEST_CAPTURE;
   const headless=process.platform==='linux'?['--ozone-platform=headless','--disable-gpu','--screen-info={1280x900}']:[];
   try {
+    // Exercise discovery against the settings Bindy actually writes, without opening a live CLI.
+    fs.mkdirSync(bin);
+    fs.symlinkSync(process.execPath,path.join(bin,'node'));
+    fs.writeFileSync(path.join(bin,'claude'),'#!/bin/sh\n[ "$1" = --version ] && echo "2.1.354 (Claude Code)"\n',{mode:0o700});
+    fs.writeFileSync(path.join(bin,'codex'),`#!/usr/bin/env node
+const fs=require('node:fs'), path=require('node:path');
+if (process.argv[2]==='--version') console.log('codex-cli 0.180.0');
+else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
+  require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+    const {id,method}=JSON.parse(line);
+    const reply=result=>console.log(JSON.stringify({id,result}));
+    if (method==='initialize') return reply({});
+    if (method==='initialized') return;
+    if (method!=='hooks/list') process.exit(1);
+    const sourcePath=path.join(process.env.CODEX_HOME,'hooks.json');
+    const flags=path.join(process.env.BINDY_HOME,'fixture-trust.json');
+    const trusted=fs.existsSync(flags)?JSON.parse(fs.readFileSync(flags,'utf8')):[];
+    const config=JSON.parse(fs.readFileSync(sourcePath,'utf8'));
+    const hooks=Object.entries(config.hooks).flatMap(([name,groups])=>groups.flatMap(group=>
+      group.hooks.map(h=>({
+        eventName:name[0].toLowerCase()+name.slice(1),source:'user',sourcePath,matcher:group.matcher??null,
+        handlerType:h.type,command:h.command,timeoutSec:h.timeout,statusMessage:h.statusMessage,enabled:true,
+        trustStatus:trusted.includes(name)?'trusted':'untrusted'
+      }))));
+    reply({data:[{hooks,errors:[]}]});
+  });
+} else process.exit(1);
+`,{mode:0o700});
     const r=spawnSync(require('electron'),[...headless,'--user-data-dir='+dir+'/prefs',__filename],{env,stdio:'inherit',timeout:35000});
     if(r.error) throw r.error;
     process.exitCode=r.status??1;
   } finally {fs.rmSync(dir,{recursive:true,force:true,maxRetries:4});}
 } else {
-  const {app,globalShortcut,dialog,Menu}=require('electron');
+  const {app,globalShortcut,dialog,Menu,clipboard}=require('electron');
+  let copied;
+  clipboard.writeText=value=>{copied=value;};
   const build=Menu.buildFromTemplate;
   let tray=[];
   Menu.buildFromTemplate=template=>{
@@ -57,6 +88,8 @@ if (!process.versions.electron) {
           return;
         }
         await until(()=>js("!!state && !$('refresh').disabled"),'preferences');
+        await js("$('generalTab').click()");
+        await until(()=>js("!$('general').hidden"),'general tab');
         for(const [key,value] of [['theme','dark'],['accent','teal'],['theme','light'],['accent','plum'],['theme','auto'],['accent','blue']]) {
           await js('document.querySelector("input[name='+key+'][value='+value+']").click()');
           await until(()=>main("document.documentElement.dataset."+key+"==='"+value+"'"),key+' '+value);
@@ -73,6 +106,8 @@ if (!process.versions.electron) {
         await until(()=>js("!$('hideIdle').disabled"),'ready');
         await js("$('hideIdle').click()");
         await until(()=>visible,'paperclip restored');
+        await js("$('setupTab').click()");
+        await until(()=>js("!$('setup').hidden && !$('refresh').disabled"),'setup tab');
         await js("$('refresh').click()");
         await until(()=>js("!$('refresh').disabled"),'reload');
         assert.equal(await js("$('error').textContent"),'');
@@ -89,8 +124,10 @@ if (!process.versions.electron) {
         await action('codex');
         assert.equal(inspectHooks('codex').configured,'installed');
         assert.equal(inspectHooks('claude').configured,'absent');
+        await checkSetup(win,js);
         await action('removeCodex');
         assert.equal(inspectHooks('codex').configured,'absent');
+        assert(await js("$('hookGuide').hidden"),'guide hidden after removing Codex hooks');
         await action('claude');
         assert.equal(inspectHooks('claude').interactive,false);
         await action('interactive');
@@ -100,11 +137,54 @@ if (!process.versions.electron) {
         await action('removeClaude');
         assert.equal(inspectHooks('claude').configured,'absent');
         await checkNotifications(win,js);
+        await js("$('setupTab').click()");
+        await until(()=>js("!$('setup').hidden && $('testPopup').offsetHeight>0 && !$('testPopup').disabled"),'test popup button');
+        await js("$('testPopup').click()");
+        await js("$('notificationsTab').click()");
+        await until(()=>js("!$('notifications').hidden && $('history').textContent.includes('Bindy test')"),'test popup in history');
         console.log('Settings IPC passed. All themes, accent colors, animation, hide when idle, refresh and persistence.');
         app.quit();
       } catch(e){ console.error(e.message); app.exit(1); }
     });
   });
+  async function checkSetup(win,js) {
+    const ready=count=>until(()=>js("!$('refresh').disabled && document.querySelector('#codex .pill').textContent==='"+count+" of 4 ready'"),count+' Codex hooks ready');
+    const trust=events=>fs.writeFileSync(path.join(process.env.BINDY_HOME,'fixture-trust.json'),JSON.stringify(events));
+    await ready(0);
+    assert(await js("$('hookGuide').offsetHeight>0 && !$('nextStep').hidden"));
+    assert.equal(await js("$('checklist').children.length"),4);
+    const next=await js("$('nextStep').textContent");
+    assert.match(next,/Stop/);
+    assert.match(next,/Bindy · Turn finished/);
+    await js("$('generalTab').click()");
+    assert(await js("$('setup').hidden"));
+    item('Set up Codex alerts…').click();
+    await until(()=>js("!$('setup').hidden"),'tray opens setup');
+    await ready(0);
+    if (process.env.BINDY_TEST_CAPTURE) {
+      await pause(120);
+      const file=process.env.BINDY_TEST_CAPTURE.replace(/\.png$/i,'')+'-setup.png';
+      fs.writeFileSync(file,(await win.webContents.capturePage()).toPNG());
+    }
+    await js("$('copyHooks').click()");
+    await until(()=>copied==='/hooks','copy exact hook command');
+    const file=path.join(process.env.CODEX_HOME,'hooks.json');
+    const config=JSON.parse(fs.readFileSync(file));
+    delete config.hooks.Stop[0].hooks[0].statusMessage;
+    fs.writeFileSync(file,JSON.stringify(config));
+    await js("$('refresh').click()");
+    await ready(0);
+    assert.match(await js("$('nextStep').textContent"),/Unnamed hook/);
+    trust(['Stop']);
+    await js("window.dispatchEvent(new Event('focus'))");
+    await ready(1);
+    assert.equal(await js("$('stepEvent').textContent"),'PreToolUse');
+    trust(['Stop','PreToolUse','PermissionRequest','UserPromptSubmit']);
+    await js("$('refresh').click()");
+    await ready(4);
+    assert(await js("$('nextStep').hidden"),'no next step after trusting all four hooks');
+    console.log('Setup guide, tray shortcut, focus and manual trust refresh passed.');
+  }
   async function checkNotifications(win,js) {
     const {send}=require('../src/pipe.cjs');
     const {normalize}=require('../src/events.cjs');
@@ -121,10 +201,15 @@ if (!process.versions.electron) {
     item('Notification history…').click();
     await expect("!$('notifications').hidden && !$('empty').hidden");
     await js("$('notificationsTab').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))");
+    await expect("!$('setup').hidden");
+    await js("$('setupTab').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))");
     await expect("!$('general').hidden");
     await click('#notificationsTab',"!$('notifications').hidden");
     await click('#dnd',"notificationState.dnd");
     assert(item('Do Not Disturb').checked);
+    await click('#setupTab',"!$('pausedSetup').hidden");
+    await click('#testPopup',"$('testResult').textContent.includes('paused')");
+    await click('#pausedSetup',"!$('notifications').hidden && !notificationState.history.length");
     alert('a','/fixtures/a/orbit','The replay finished <strong>cleanly</strong>.');
     await expect("$('history').children.length===1");
     assert(await js("!$('history').querySelector('strong') && $('history').textContent.includes('<strong>')"));

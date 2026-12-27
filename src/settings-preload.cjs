@@ -6,6 +6,7 @@ const call = name => async value => {
   return result.value;
 };
 contextBridge.exposeInMainWorld('preferences',{
+  copyHooks:call('copyHooks'), testPopup:call('testPopup'),
   hooks:call('hooks'), state:call('state'), providers:call('providers'), login:call('login'),
   shortcut:call('shortcut'), appearance:call('appearance'), close:call('close'),
   notifications:call('notifications'),

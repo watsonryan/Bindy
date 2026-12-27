@@ -152,3 +152,20 @@ test('model listing follows the cursor without using any thread or turn methods'
   assert.deepEqual(await listCodexModels({env:{...env, LOOP:'1'}}), []);
   assert.deepEqual(await listCodexModels({env:{...env, FAIL:'1'}}), []);
 });
+
+test('Settings show known names only and separate completion readiness from the remaining hooks', async t=>{
+  const {hooks,status}=fixture(t);
+  for (const h of hooks) {
+    h.statusMessage='private hook text';
+    h.trustStatus='untrusted';
+  }
+  const stop=hooks.find(h=>h.eventName==='stop');
+  stop.statusMessage='Bindy · Turn finished';
+  stop.trustStatus='trusted';
+  const {codex}=await status({hooks});
+  assert.equal(codex.trust,'partial');
+  assert.deepEqual(codex.checks.map(h=>h.event),['Stop','PreToolUse','PermissionRequest','UserPromptSubmit']);
+  assert.equal(codex.checks[0].label,'Bindy · Turn finished');
+  assert.equal(codex.checks[0].trust,'trusted');
+  assert.doesNotMatch(JSON.stringify(codex), /private hook|notify\.cjs/);
+});

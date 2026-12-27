@@ -31,8 +31,9 @@ const notifications = createNotifications({dir:stateDir(),privateMode,onChange()
 function mutedProjects() { return notifications.snapshot().muted.map(p=>p.id); }
 let connection = {state:'offline',detail:'Not listening for alerts.'};
 let codexReview = false, lastState;
+const checkedHooks=new Set();
 function onCodexStatus(status) {
-  codexReview = ['partial','disabled','untrusted'].includes(status.trust);
+  codexReview = status.configured==='partial' || (status.configured==='installed' && status.trust!=='trusted');
   if (lastState) onState(lastState);
 }
 function onState({active,detail}) {
@@ -40,7 +41,7 @@ function onState({active,detail}) {
   connection = {
     state:!closePipe ? 'offline' : active ? 'interactive' : 'alerts',
     needsReview:codexReview,
-    detail:!closePipe ? 'Not listening for alerts.' : codexReview ? 'Open /hooks in Codex and review all four Bindy commands.' : detail
+    detail:!closePipe ? 'Not listening for alerts.' : codexReview ? 'Open Setup to see which Codex alerts need your permission.' : detail
   };
   control?.connection(connection);
   if (live && win && !win.isDestroyed()) win.webContents.send('connection-changed',connection);
@@ -59,6 +60,12 @@ async function refreshClaude() {
   return reviewingClaude;
 }
 function routeHook(event) {
+  // A newly trusted hook can arrive before Settings is reopened. Recheck at
+  // most once per kind per launch, never on a timer or in the alert path.
+  if (codexReview && event.provider==='codex' && !checkedHooks.has(event.kind)) {
+    checkedHooks.add(event.kind);
+    void providerStatus('codex').then(onCodexStatus).catch(()=>{});
+  }
   control?.observed(event);
   if (!alertsOnly) bridge.hook(event);
   else if (event.kind !== 'watch') receive(event);
@@ -241,7 +248,7 @@ message('model', (agent,value) => {
   try { busy(); models.choose(agent,value); return {ok:true}; }
   catch (e) { return {ok:false,error:e.message}; }
 });
-message('settings', section => control?.openSettings(section==='notifications' ? section : 'general'));
+message('settings', section => control?.openSettings(section));
 message('mute-project', (projectId,enable) => {
   if (typeof enable !== 'boolean' || privateMode) return {error:'Project muting unavailable.'};
   try {
@@ -393,7 +400,7 @@ app.whenReady().then(() => {
       onAlerts:() => requestView('open-alerts')
     });
     try {
-      if (inspectHooks('codex').configured==='installed')
+      if (inspectHooks('codex').configured!=='absent')
         void providerStatus('codex').then(onCodexStatus).catch(()=>{});
     } catch { /* Report configuration issues in Settings. */ }
     powerMonitor.on('resume',()=>control?.notificationsChanged?.());

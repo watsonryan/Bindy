@@ -1,7 +1,7 @@
 'use strict';
 const api=window.preferences, $=id=>document.getElementById(id);
 let state, recording=false;
-let settingsReady=false, notificationState, changing=false;
+let notificationState, changing=false;
 function error(message='') {
   $('error').textContent=message;
   $('error').hidden=!message;
@@ -32,7 +32,7 @@ function observed(seen) {
 }
 function showConnection(connection) {
   const label={interactive:'Interactive',alerts:'Notifications only',offline:'Alerts offline'}[connection.state];
-  pill($('online'),connection.needsReview?'Review /hooks':label,!connection.needsReview && connection.state==='interactive'?'ok':'warn');
+  pill($('online'),connection.needsReview?'Finish setup':label,!connection.needsReview && connection.state==='interactive'?'ok':'warn');
   $('connection').textContent=connection.detail;
 }
 function render(next) {
@@ -75,6 +75,70 @@ $('appearance').onchange=async ({target})=>{
     target.focus({preventScroll:true});
   }
 };
+const eventNames={
+  Stop:'Turn finished', PreToolUse:'Questions',
+  PermissionRequest:'Approvals', UserPromptSubmit:'Connect session'
+};
+function showGuide(info) {
+  const checks=info.checks || [];
+  $('hookGuide').hidden=!checks.length;
+  if (!checks.length) return;
+  const ready=h=>!h.issue && h.enabled && h.trust==='trusted';
+  const count=checks.filter(ready).length;
+  const complete=count===checks.length;
+  const codex=$('codex');
+  pill(codex.querySelector('.pill'),count+' of '+checks.length+' ready',complete?'ok':'warn');
+  const next=checks.find(h=>!ready(h) && !h.issue && h.trust!=='unknown');
+  const detail=codex.querySelector('p');
+  detail.textContent=complete ? 'Try a prompt in Codex. Bindy will let you know when it finishes.'
+    : ready(checks[0]) ? 'Turn finished alerts are ready. You can add the others below.'
+    : info.detail;
+  $('nextStep').hidden=!next;
+  if (next) {
+    $('stepTitle').textContent=next.event==='Stop'?'Get a pop-up when Codex finishes':eventNames[next.event];
+    $('stepEvent').textContent=next.event;
+    $('stepLabel').textContent=next.label || 'Unnamed hook';
+    const keys=$('stepKeys');
+    keys.replaceChildren();
+    if (next.trust!=='trusted') keys.append('Press ',element('kbd','','t'),' on that entry to trust it.');
+    if (!next.enabled) keys.append(next.trust!=='trusted'?' Then press ':'Press ',element('kbd','','Space'),' to enable it.');
+    keys.append(' Return here to check.');
+  }
+  const list=$('checklist');
+  list.replaceChildren();
+  for (const h of checks) {
+    const li=element('li','','');
+    const status=ready(h)?'Ready':h.issue || h.trust==='unknown'?'Check':!h.enabled?'Disabled':h.trust==='modified'?'Changed':'Review';
+    const badge=element('span','checkStatus',status);
+    if (ready(h)) badge.classList.add('ready');
+    li.append(element('span','',eventNames[h.event]),element('code','',h.event),badge);
+    list.append(li);
+  }
+}
+
+let copyTimer, previewTimer;
+$('copyHooks').onclick=async()=>{
+  try {
+    await api.copyHooks();
+    $('copyHooks').textContent='Copied';
+    clearTimeout(copyTimer);
+    copyTimer=setTimeout(()=>{ $('copyHooks').textContent='Copy /hooks'; },1800);
+  } catch (e) { error(e.message); }
+};
+$('testPopup').onclick=async()=>{
+  $('testPopup').disabled=true;
+  clearTimeout(previewTimer);
+  try {
+    await api.testPopup();
+    $('testResult').textContent='Sample sent. Try a real Codex prompt to check alerts.';
+  } catch (e) { $('testResult').textContent=e.message; }
+  finally {
+    previewTimer=setTimeout(()=>{
+      $('testPopup').disabled=false;
+      $('testResult').textContent='Local preview only. No prompt is sent.';
+    },2500);
+  }
+};
 function lockHooks(disabled) {
   $('refresh').disabled=disabled;
   for (const button of document.querySelectorAll('[data-hook]')) button.disabled=disabled;
@@ -102,16 +166,20 @@ async function refresh() {
         {trusted:'Trusted',disabled:'Disabled',untrusted:'Review in /hooks',partial:'Partial trust',unknown:'Trust unknown'}[info.trust];
       pill(row.querySelector('.pill'),(installed?'Installed · ':'')+text,
         info.trust==='trusted'?'ok':info.configured==='absent'?'':'warn');
-      row.querySelector('p').textContent=info.detail;
+      row.querySelector('p').textContent=name==='codex' && info.configured==='absent' && info.path
+        ? 'Install to get alerts when Codex finishes or needs your input.' : info.detail;
+      if (name==='codex') showGuide(info);
       const actions=row.querySelector('.actions');
       actions.hidden=!state.canManageHooks || !api.hooks;
-      actions.querySelector('button').textContent=name==='codex' ? (installed?'Reinstall':'Install') :
+      const install=actions.querySelector('button');
+      install.hidden=name==='codex' && installed && info.trust!=='unknown';
+      install.textContent=name==='codex' ? (installed || info.configured==='partial'?'Repair':'Install') :
         installed && info.interactive ? 'Use alerts only' : installed ? 'Reinstall alerts' : 'Install alerts';
       actions.lastElementChild.hidden=info.configured==='absent';
       if (name==='claude') actions.children[1].hidden=installed && info.interactive;
     }
   } catch(e) { error(e.message); }
-  finally { lockHooks(false); $('refresh').textContent='Refresh'; }
+  finally { lockHooks(false); $('refresh').textContent='Check again'; }
 }
 async function change(next) {
   recording=false;
@@ -142,30 +210,35 @@ $('login').onchange=async()=>{
 $('reset').onclick=()=>change(state.standard);
 $('done').onclick=()=>api.close();
 $('refresh').onclick=refresh;
+const tabs=['general','setup','notifications'];
 function selectTab(tab) {
-  const alerts=tab==='notifications' && !!notificationState;
-  for (const section of ['general','notifications']) {
-    const active=(section==='notifications')===alerts;
+  if (!tabs.includes(tab) || (tab==='notifications' && !notificationState)) tab='general';
+  for (const section of tabs) {
+    const active=section===tab;
     $(section).hidden=$(section+'Help').hidden=!active;
     $(section+'Tab').setAttribute('aria-selected',String(active));
     $(section+'Tab').tabIndex=active?0:-1;
   }
   document.querySelector('main').scrollTop=0;
-  if (alerts) showNotifications(notificationState);
+  if (tab==='notifications') showNotifications(notificationState);
   else $('history').replaceChildren();
-  if (!alerts && !settingsReady) {
-    settingsReady=true;
-    refresh();
-  }
+  if (tab==='setup' && !$('refresh').disabled) refresh();
 }
+// Recheck once when the user comes back from Codex. No background polling.
+window.addEventListener('focus',()=>{
+  if (state && !$('setup').hidden && !$('refresh').disabled) refresh();
+});
+$('online').onclick=()=>selectTab('setup');
+$('pausedSetup').onclick=()=>selectTab('notifications');
 $('tabs').onclick=e=>{
   if (e.target.role==='tab') selectTab(e.target.getAttribute('aria-controls'));
 };
 $('tabs').onkeydown=e=>{
   if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
   e.preventDefault();
-  const showGeneral=e.key==='Home' || (e.key!=='End' && e.target===$('notificationsTab'));
-  const tab=showGeneral?'general':'notifications';
+  const index=tabs.indexOf(e.target.getAttribute('aria-controls'));
+  const tab=e.key==='Home'?tabs[0]:e.key==='End'?tabs.at(-1)
+    : tabs[(index+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length];
   selectTab(tab);
   $(tab+'Tab').focus();
 };
@@ -227,8 +300,11 @@ function updateRows(list,items,create,update) {
 }
 function showNotifications(value) {
   notificationState=value;
-  if ($('notifications').hidden) return;
   const {dnd,until,muted,history}=value;
+  $('pausedSetup').hidden=!dnd && !until && !muted.length;
+  $('pausedSetup').textContent=(dnd?'Do Not Disturb is on.':until?'Snoozed until '+clock.format(until)+'.':
+    muted.length===1?'One project is muted.':muted.length+' projects are muted.')+' Open Notifications →';
+  if ($('notifications').hidden) return;
   $('dnd').checked=dnd;
   $('paused').hidden=!dnd && !until;
   pill($('quietStatus'),dnd?'Paused':until?'Snoozed until '+clock.format(until):'On',dnd || until?'warn':'ok');
@@ -293,7 +369,7 @@ api.connection(showConnection);
 api.observed(observed);
 api.state().then(({tab,notifications,...next})=>{
   render(next);
-  notificationState=notifications;
+  if (notifications) showNotifications(notifications);
   $('tabs').hidden=!notificationState;
   api.notificationsChanged?.(showNotifications);
   api.tabChanged?.(selectTab);

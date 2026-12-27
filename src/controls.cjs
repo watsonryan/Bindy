@@ -1,8 +1,10 @@
 'use strict';
-const { BrowserWindow, ipcMain, Menu, Tray, dialog, nativeImage, nativeTheme, app } = require('electron');
+const { BrowserWindow, ipcMain, Menu, Tray, dialog, clipboard, nativeImage, nativeTheme, app } = require('electron');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const { main:setup } = require('../bin/setup.cjs');
+const { send:sendAlert } = require('./pipe.cjs');
+const { normalize } = require('./events.cjs');
 const { getStatus } = require('./status.cjs');
 const { getLogin, setLogin } = require('./login.cjs');
 const { DEFAULT } = require('./shortcut.cjs');
@@ -49,7 +51,7 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
       private:process.env.BINDY_PRIVATE === '1' };
   }
   function openSettings(section) {
-    tab=section==='notifications' ? section : 'general';
+    tab=section==='notifications' || section==='setup' ? section : 'general';
     if (panel && !panel.isDestroyed()) {
       send('settings-tab',tab);
       panel.show(); panel.focus();
@@ -81,7 +83,7 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
     tray.setToolTip(['Bindy',pause,count && count+' pending'].filter(Boolean).join(' · '));
     tray.setContextMenu(Menu.buildFromTemplate([
       { label:{interactive:'Interactive',alerts:'Notifications only',offline:'Alerts offline'}[connection.state], enabled:false },
-      ...(connection.needsReview ? [{label:'Review Codex hooks…', click:openSettings}] : []),
+      { label:'Set up Codex alerts…', click:()=>openSettings('setup') },
       { label:'Quick ask', click:quickAsk },
       { label:count ? 'Review alerts ('+count+')' : 'No pending alerts', enabled:!!count, click:onAlerts },
       { label:'Notification history…', click:()=>openSettings('notifications') },
@@ -146,6 +148,14 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
   }
   const handlers = {
     hooks:changeHooks,
+    copyHooks:()=>clipboard.writeText('/hooks'),
+    testPopup:()=>{
+      const {dnd,until}=notifications.snapshot();
+      if (dnd || until) throw Error('Pop-ups are paused. Open Notifications to resume them.');
+      if (!online || !sendAlert(normalize('api',{source:'Bindy test',kind:'done',
+          text:'This is a sample completion alert. Try a prompt in Codex to test the connection.'})))
+        throw Error('Could not reach Bindy’s alert listener. Restart Bindy and try again.');
+    },
     state:()=>({...status(),tab,notifications:notifications.snapshot()}),
     notifications:change=>{ notifications.change(change); },
     appearance:saveAppearance,
@@ -201,6 +211,7 @@ function controls({ keys, quickAsk, onAlerts, onKey, online, initialConnection, 
     },
     dispose() {
       tray?.destroy();
+      tray=null;
       for (const name of Object.keys(handlers)) ipcMain.removeHandler('preferences-'+name);
     }
   };

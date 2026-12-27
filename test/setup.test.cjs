@@ -29,7 +29,7 @@ function fixture(t, overrides = true) {
     assert.equal(r.status, 0, r.stderr);
     return r.stdout;
   }
-  return { home, env, codex, claude, run, ok };
+  return { home, env, codex, claude, run, ok, setup };
 }
 
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -42,7 +42,10 @@ test('default setup targets Codex only and status does not write', t => {
   const { ok, codex, claude } = fixture(t, false);
   ok('status', 'both');
   assert(!fs.existsSync(path.dirname(codex)) && !fs.existsSync(path.dirname(claude)));
-  assert.match(ok(), /\/hooks/);
+  const instructions = ok();
+  assert.match(instructions, /Stop in \/hooks and press Enter/);
+  assert.match(instructions, /Bindy · Turn finished/);
+  assert.match(instructions, /lowercase t on that entry only/);
   assert(!fs.existsSync(claude));
   assert.equal(read(codex).hooks.PreToolUse[0].matcher, '(^|.*[.:/_])request_user_input(_async)?$');
   assert.equal(fs.statSync(codex).mode & 0o077, 0);
@@ -50,6 +53,56 @@ test('default setup targets Codex only and status does not write', t => {
   ok('remove');
   assert.deepEqual(read(codex), {});
   ok('remove');
+});
+
+test('Codex shows a recognizable name for each Bindy hook', t => {
+  const { ok, env, codex, setup } = fixture(t);
+  const { codexLabels, inspectHooks } = require(setup);
+  ok('install');
+  const { hooks } = read(codex);
+  const names = Object.fromEntries(Object.entries(hooks).map(([event, groups]) =>
+    [event, groups[0].hooks[0].statusMessage]));
+  assert.deepEqual(names, {
+    Stop:'Bindy · Turn finished', PreToolUse:'Bindy · Questions',
+    PermissionRequest:'Bindy · Approvals', UserPromptSubmit:'Bindy · Connect session'
+  });
+  assert.deepEqual(codexLabels, names);
+  assert.equal(inspectHooks('codex', env).labeled, true);
+  hooks.Stop[0].hooks[0].statusMessage = 'Other command';
+  put(codex, JSON.stringify({ hooks }));
+  assert.equal(inspectHooks('codex', env).configured, 'partial');
+});
+
+test('status and repeated installs preserve unnamed Codex hooks and their trust hashes', t => {
+  const { ok, env, codex, setup } = fixture(t);
+  const { inspectHooks } = require(setup);
+  ok('install');
+  const unnamed = read(codex);
+  unnamed.hooks.Stop.push({ hooks:[{type:'command',command:'echo other',statusMessage:'Other'}] });
+  for (const groups of Object.values(unnamed.hooks)) delete groups[0].hooks[0].statusMessage;
+  const raw = JSON.stringify(unnamed);
+  put(codex, raw);
+  const backups = () => fs.readdirSync(path.dirname(codex)).filter(x => x.endsWith('.bak'));
+  assert.match(ok('status'), /hooks installed/);
+  assert.equal(inspectHooks('codex', env).labeled, false);
+  assert.equal(fs.readFileSync(codex, 'utf8'), raw);
+  assert.equal(backups().length, 0);
+  ok('install');
+  assert.equal(fs.readFileSync(codex, 'utf8'), raw);
+  assert.equal(backups().length, 0);
+
+  // Repair a missing event without invalidating the other three reviews.
+  delete unnamed.hooks.PreToolUse;
+  put(codex, JSON.stringify(unnamed));
+  ok('install');
+  const repaired = read(codex);
+  assert.equal(repaired.hooks.PreToolUse[0].hooks[0].statusMessage, 'Bindy · Questions');
+  delete repaired.hooks.PreToolUse;
+  assert.deepEqual(repaired, unnamed);
+  assert.equal(inspectHooks('codex', env).configured, 'installed');
+  assert.equal(inspectHooks('codex', env).labeled, false);
+  ok('install');
+  assert.equal(backups().length, 1);
 });
 
 test('both installers use absolute shell-safe paths, precise matchers and short timeouts', t => {
@@ -65,6 +118,7 @@ test('both installers use absolute shell-safe paths, precise matchers and short 
       const [handler] = groups[0].hooks;
       assert.equal(handler.type, 'command');
       assert.equal(handler.async, provider === 'claude' ? true : undefined);
+      if (provider === 'claude') assert.equal(handler.statusMessage, undefined);
       assert.equal(handler.timeout, 3);
       assert.equal(handler.command, hooks.Stop[0].hooks[0].command);
     }

@@ -2,7 +2,7 @@
 
 Bindy runs on your desktop alongside your coding CLI. A terminal alert belongs to the session that raised it. **Quick ask** starts a separate conversation.
 
-[Try the demo](https://watsonryan.github.io/Bindy/) · [Installation](#install-or-upgrade) · [Multiple terminals](#working-with-multiple-terminals) · [Quick ask](#choose-a-quick-ask-model) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
+[Try the demo](https://watsonryan.github.io/Bindy/) · [Installation](#install-or-upgrade) · [Codex alerts](#check-codex) · [Multiple terminals](#working-with-multiple-terminals) · [Quick ask](#choose-a-quick-ask-model) · [Settings and privacy](#settings-and-privacy) · [Removal](#remove)
 
 ## Try the offline demo
 
@@ -24,14 +24,7 @@ brew trust --cask watsonryan/bindy/bindy
 brew install --cask watsonryan/bindy/bindy
 ```
 
-The cask includes `bindyctl`. For Codex, install the CLI, sign in and run
-
-```sh
-bindyctl setup install codex
-bindyctl start
-```
-
-Restart Codex and follow the [verification steps](#check-codex). For a later cask update, quit Bindy and run `brew upgrade --cask watsonryan/bindy/bindy`.
+Open Bindy from Applications or run `bindyctl start`. Install the Codex CLI and sign in before [setting up Codex alerts](#check-codex). For a later cask update, quit Bindy and run `brew upgrade --cask watsonryan/bindy/bindy`.
 
 ### From source
 
@@ -44,9 +37,9 @@ npm run background
 
 ### Connect a terminal
 
-Open **Settings & hook status** from the glasses menu or click the gear. Under **Terminal hooks**, choose a provider and confirm the change.
+Open **Settings & hook status…** from the glasses menu or click the gear. Choose **Setup**. In older versions, look for **Terminal hooks**.
 
-- **Codex** offers **Install** or **Reinstall**. Review the four commands in Codex after setup.
+- **Codex** offers **Install** for a new connection or **Repair** for an incomplete setup. [Review the alerts you want in Codex](#check-codex).
 - **Claude Code** offers **Install alerts** for notifications. **Enable replies** opts in to reviewing supported questions and Bash commands. A waiting hook can pause Claude Code for up to 55 seconds. **Use alerts only** turns replies back off.
 - **Remove** disconnects that provider’s hooks.
 
@@ -64,11 +57,38 @@ Restart the affected clients after setup. If you change Claude Code review mode 
 
 ### Check Codex
 
-1. Start a fresh `codex` session in your project. Open `/hooks` and review the four commands pointing to this installation’s `bin/notify.cjs`. They cover `UserPromptSubmit`, `PreToolUse` for questions, `PermissionRequest` and `Stop`. Enable and trust only commands you recognize. Setup leaves trust decisions to you.
-2. Run `bindyctl doctor` from a second terminal in the project. For a source installation, run `npm run doctor` in the checkout, or run `node /path/to/Bindy/bin/doctor.cjs` from your project for a project-specific check. This checks the local Codex socket and hook registrations without joining a chat.
-3. In Plan mode, ask Codex to offer two choices using a structured question. Confirm the card shows the right session. The sample alert commands above also accept `approval` or `done`. These samples can never authorize an action.
+#### Get a pop-up when a turn finishes
 
-The header reports connection status. **Interactive** indicates an active Codex connection. **Alerts only** is normal before the first Codex attachment. **Review /hooks** means Codex needs a trust or configuration check. **Offline** means the local listener is unavailable. Check the actions on each card to see what that request supports.
+1. Click **Finish setup** on the paperclip, or open the glasses menu and choose **Set up Codex alerts…** or **Settings & hook status… → Setup**. Click **Install** beside Codex if the hooks are missing. **0 of 4 ready** after installation means you still need to review them in Codex.
+2. Click **Copy /hooks**. If you just installed the hooks, start a fresh `codex` session in your project. Paste or type `/hooks` at the Codex prompt and press **Enter**.
+3. Use the arrow keys to highlight **Stop**. Press **Enter** to see its commands, then highlight **Bindy · Turn finished**. Bindy keeps older entries in place, so yours may say **Unnamed hook · new**.
+4. Read the whole command. It should run your Node executable or Bindy’s `bindy-node`, point to this installation’s `bin/notify.cjs` and end with `codex --bindy-hook-v2`. If you recognize the command, press **t** while that entry is highlighted. If it’s already trusted but disabled, press **Space** to enable it.
+5. Press **Esc** twice. Ask Codex to “Reply with OK.” Bindy should pop up as soon as Codex finishes that turn. You can leave the terminal open.
+
+Return to the **Setup** tab or window to refresh the status, or click **Check again**. If **Turn finished** is ready, you can leave the other three off. **Test pop-up** shows a local example. A real Codex reply checks the full connection. If you see an alert in [Notification history](#notifications) but missed the pop-up, check Do Not Disturb, snooze and project mutes.
+
+<img src="assets/setup.png" width="420" alt="Bindy Setup showing the Stop instructions and all four Codex alerts awaiting review">
+
+#### Turn on all Codex alerts
+
+In `/hooks`, open each event below with **Enter**. Skip entries that are already trusted and enabled. Check the command as above, press **t** on the Bindy entry, then **Esc** to return to the event list.
+
+| Codex event | Bindy entry | What it does |
+| --- | --- | --- |
+| **Stop** | Bindy · Turn finished | Shows the result when Codex finishes a turn. |
+| **PreToolUse** | Bindy · Questions | Shows a structured question from Codex. |
+| **PermissionRequest** | Bindy · Approvals | Shows a request for permission. |
+| **UserPromptSubmit** | Bindy · Connect session | Connects Bindy to the session when you send a prompt. |
+
+On the main event list, **t** means **Trust all**. Only use it after verifying that every command awaiting review in this project belongs to Bindy and you want all of them. Return to **Setup** to check for **4 of 4 ready**.
+
+#### Troubleshooting
+
+Run `bindyctl doctor` from a second terminal in the project. From source, run `npm run doctor` in the checkout or `node /path/to/Bindy/bin/doctor.cjs` from your project. This checks the local Codex connection and hook registrations without joining a chat.
+
+To check questions, ask Codex in Plan mode to offer two choices using a structured question. Confirm that the card shows the right session. The sample alert commands above also accept `approval` or `done`. These samples can never authorize an action.
+
+The paperclip header reports connection status. **Interactive** indicates an active Codex connection. **Alerts only** is normal before the first Codex connection. **Finish setup** means one or more hooks still need review. If you enabled only **Turn finished**, the other three can keep this reminder visible. **Offline** means the local listener is unavailable.
 
 Codex replies need a terminal connected to the [shared app server](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md). An embedded server can still send notifications. If the socket is unavailable, check that the terminal and Bindy use the same account and `CODEX_HOME`. Inspect `codex app-server daemon --help`. On supported installations, `codex app-server daemon start` starts the shared service. Reopen Codex after starting it. A client launched with `--no-daemon` cannot join that server. Bindy leaves daemon management to you.
 
