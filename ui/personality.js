@@ -28,12 +28,15 @@ function chooseReaction(event,time) {
     return event.kind==='approval'?'inspect':'curious';
   }
   if (event.kind!=='done') return '';
-  const text=event.text?.trim().replace(/^\*\*([^*]+)\*\*/, '$1') || '';
-  if (event.failed || /^(?:the )?(?:build|compilation|tests?) failed\b/i.test(text)) return 'slip';
-  // Only react to an explicit success. Never infer it from a turn ending.
-  const failure=/\b(?:failed|failures?|errors?|except|not all|failing)\b/i.test(text);
-  if (!failure && (/^all (?:\d+ )?tests? (?:passed|pass)\b/i.test(text) ||
-      (event.stats?.tests>0 && !/^(?:if|when|unless|once|after|only)\b/i.test(text)))) return 'dance';
+  if (event.failed) return 'slip';
+  const text=event.text?.trim().replace(/^\*\*([^*]+)\*\*/, '$1')
+    .replace(/\b(?:0|no|zero) (?:failed|failures?|errors?)\b/gi,'') || '';
+  // A positive test count can be followed by failures in the same report.
+  if (/^(?:if|when|unless|once|after|only)\b/i.test(text)) return 'adjust';
+  if (/^(?:the )?(?:build|compilation|tests?) failed\b/i.test(text) ||
+      /\b(?:not all (?:\d+ )?tests? pass(?:ed)?|[1-9]\d* (?:tests? )?(?:failed|failures?|errors?))\b/i.test(text)) return 'slip';
+  if (/\b(?:failed|failures?|errors?|except|not all|failing)\b/i.test(text)) return 'adjust';
+  if (/^all (?:\d+ )?tests? (?:passed|pass)\b/i.test(text) || event.stats?.tests>0) return 'dance';
   if (event.durationMs>=10*minute) return 'sweat';
   return late(time)?'night':'proud';
 }
@@ -56,7 +59,6 @@ function asideFor(name,event,time,roll) {
     case 'dance':
       return pick(['I’ve been practicing this dance.','My little wire heart is racing.','I’d clap if I could.']);
     case 'proud':
-    case 'adjust':
       return event.kind==='done'?pick(['Good news. The computer has finished thinking.',
         'I supervised the entire thing.','That’s one for the scrapbook.']):'';
     default: return '';
@@ -177,7 +179,11 @@ function createPersonality({draw,now=Date.now,random=Math.random,schedule=setTim
     const sample=asideFor(name,{kind:'done',count:3,durationMs:47*minute},now(),0);
     return play(name,sample?'Preview · '+sample:'');
   }
-  return {configure,working,quick,react,preview,fold,interact,stop,
+  function completionMood(event) {
+    const reaction=chooseReaction(event,now());
+    return reaction==='slip'?'alert':reaction==='adjust'?'idle':'done';
+  }
+  return {configure,working,quick,react,preview,fold,interact,stop,completionMood,
     canLook:()=>ready() && !active,active:()=>active};
 }
 if (typeof module!=='undefined') module.exports={createPersonality,chooseIdle,chooseReaction,asideFor,gestures,gestureDuration};

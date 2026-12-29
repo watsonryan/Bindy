@@ -52,7 +52,13 @@ if (!process.versions.electron) {
     options.onEvent({type:'delta',text:headline.slice(15)+'**'});
     return {done:new Promise(resolve=>{finish=()=>resolve({session:'fixture',text:response});})};
   };
+  let firstLaunch=true;
   app.on('browser-window-created',(_,win)=>{
+    if (firstLaunch) {
+      firstLaunch=false;
+      const load=win.loadFile.bind(win);
+      win.loadFile=async (...args)=>{await sleep(1200);return load(...args);};
+    }
     win.show=win.showInactive=()=>{ visible=true; };
     win.focus=win.webContents.focus=()=>{};
     win.hide=()=>{ visible=false; };
@@ -83,6 +89,8 @@ if (!process.versions.electron) {
     assert.equal(menu.previewPersonality().ok,true);
     await until(()=>panel && visible,'explicit preview while idle');
     await wait("compact && (!!$('buddy').dataset.gesture || document.documentElement.dataset.still==='true')");
+    await sleep(1650);
+    assert(visible,'cold startup must not consume the preview duration');
     assert.equal(turns,0);
     assert.equal(store.snapshot().history.length,2,'preview is separate from the inbox');
     store.change({type:'dnd',enabled:true});

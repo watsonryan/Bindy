@@ -254,7 +254,7 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   $('chat').hidden = true;
   $('notice').hidden = false;
   $('notice').dataset.kind = n.kind;
-  $('widget').dataset.mood = done && !n.uncertain && !n.failed ? 'done' : 'alert';
+  $('widget').dataset.mood = done && !n.uncertain && !n.failed ? character.completionMood(n) : 'alert';
   $('noticeType').textContent = noticeType(n);
   $('noticeWhere').textContent = [n.label || n.project, n.label && n.label!==n.project && n.project].filter(Boolean).join(' · ') || n.key?.slice(0,8) || '';
   $('noticeWhere').title = destination(n);

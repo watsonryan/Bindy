@@ -88,9 +88,9 @@ function activity() {
   return {paused,working};
 }
 function updateActivity() {
-  if (closing || (!live && !previewTimer)) return;
+  if (closing || (!live && !previewGesture)) return;
   const state=activity();
-  if (state.paused && previewTimer) {
+  if (state.paused && previewGesture) {
     endPreview();
     syncVisibility();
   }
@@ -313,18 +313,14 @@ function endPreview() {
 function previewPersonality() {
   if (closing || !appearance.get().animate) return {ok:false,error:'Turn on animation to preview reactions.'};
   if (activity().paused) return {ok:false,error:'Resume notifications to preview a reaction.'};
-  const {gestures,gestureDuration}=require('../ui/personality.js');
+  const {gestures}=require('../ui/personality.js');
   endPreview();
   cancelRelease();
   previewGesture=gestures[previewIndex++%gestures.length];
   // Only this explicit click may briefly show the hidden clip. Never
   // generate a fake notification, change a preference or take focus.
-  previewTimer=setTimeout(()=>{endPreview();syncVisibility();},
-    gestureDuration(previewGesture)+600);
-  previewTimer.unref();
   ensureWindow();
   syncVisibility();
-  if (live) win.webContents.send('preview-personality',previewGesture);
   return {ok:true};
 }
 function canHide() {
@@ -374,14 +370,22 @@ function syncVisibility() {
   // Wait for the renderer to send the initial layout. Showing on the first
   // paint alone can flash the full Quick ask window during a hidden launch.
   if (!painted || !live || !win || win.isDestroyed()) return;
-  if (compact && canHide() && !previewTimer) {
+  if (compact && canHide() && !previewGesture) {
     if (win.isVisible()) win.hide();
     scheduleRelease();
   } else {
     cancelRelease();
-    if (win.isVisible()) return;
-    if (legacy && !quiet) win.show();
-    else win.showInactive();
+    if (!win.isVisible()) {
+      if (legacy && !quiet) win.show();
+      else win.showInactive();
+    }
+    // A sleeping clip may take longer to load than the gesture lasts.
+    if (previewGesture && !previewTimer) {
+      const {gestureDuration}=require('../ui/personality.js');
+      win.webContents.send('preview-personality',previewGesture);
+      previewTimer=setTimeout(()=>{endPreview();syncVisibility();},gestureDuration(previewGesture)+600);
+      previewTimer.unref();
+    }
   }
 }
 const quiet = !!failure || !legacy;
@@ -426,7 +430,6 @@ message('ready', () => {
   syncVisibility();
   win.webContents.send('connection-changed',connection);
   updateActivity();
-  if (previewGesture) win.webContents.send('preview-personality',previewGesture);
   for (const event of backlog.items.splice(0).reverse()) showNotice(event);
   if (requestedView) {
     const view = requestedView;
@@ -548,7 +551,7 @@ message('size', (folded, requested, reading) => {
   if (!Number.isFinite(requested)) return;
   compact = folded === true;
   // home() briefly lays out an expanded panel before the first ready message.
-  if (live && !compact && previewTimer) endPreview();
+  if (live && !compact && previewGesture) endPreview();
   // Keep the original paperclip position even if the larger panel needs
   // to shift on screen to fit the available space.
   const b = readerAnchor || win.getBounds();
