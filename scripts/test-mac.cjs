@@ -40,6 +40,7 @@ function inspect(dir, env) {
     'src/conversation.cjs','src/capture.cjs','src/return-focus.cjs','src/updates.cjs','src/display.cjs',
     'ui/markup.js','ui/markup.css','ui/conversation.js','ui/conversation.css','ui/review.js','ui/review.css',
     'ui/index.html','ui/app.js','ui/markdown.js','ui/markdown.css','ui/figures.js','src/figure-files.cjs','src/reply-files.cjs',
+    'src/events.cjs','ui/appearance.js','ui/gestures.css','ui/personality.js','ui/settings.js','ui/style.css',
     math+'/katex.min.js',math+'/katex.min.css',...fonts.map(f=>math+'/fonts/'+f),
     'src/terminal-window.js','src/vscode-bridge/extension.cjs',
     ...['approval','done','question','failed'].map(k=>'src/tones/'+k+'.wav')]) {

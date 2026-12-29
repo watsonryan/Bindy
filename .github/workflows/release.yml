@@ -62,8 +62,12 @@ jobs:
             exit 0
           fi
           notes="Apple silicon beta for macOS 13+. Ad-hoc signature only, no Apple notarization. See the README for setup and source instructions."
-          if [[ "$GITHUB_REF_NAME" == v0.9.0-beta.1 ]]; then
-            notes="Press **⌘⇧B** to search Codex and Claude Code sessions by project, agent or tmux window. Use the arrow keys and Enter to jump to a verified pane on macOS. Bindy checks the live destination again before switching.
+          if [[ "$GITHUB_REF_NAME" == v0.9.0-beta.2 ]]; then
+            notes="**New in beta 2** — Friendly leans in for questions, peeks over his glasses for approvals, celebrates passing tests and does a double take on failures. Turn on **Hide when idle** to see these reactions only when Bindy pops up.
+
+          Codex and Claude Code notification previews now keep bold text, inline code, paragraphs and lists. Gesture previews get their full duration even when Bindy starts hidden.
+
+          **Also in 0.9** — Press **⌘⇧B** to search Codex and Claude Code sessions by project, agent or tmux window. Use the arrow keys and Enter to jump to a verified pane on macOS. Bindy checks the live destination again before switching.
 
           - Find running Claude Code sessions and see each agent’s connection status separately.
           - Use number keys to answer questions. With [Claude interactive replies](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/claude.md) enabled, choose multiple options where offered or write your own answer. A countdown shows when to return to the terminal.

@@ -1,5 +1,12 @@
 # Bindy verification
 
+## 0.9.0-beta.2
+
+On 28 December 2026 a clean export of the staged source passed all 359 Node tests, the Electron suite and the Apple silicon package checks. The extracted app passed checksum, signature, architecture, icon, license, hook setup and hidden renderer checks. This beta uses an ad-hoc signature and has no Apple notarization.
+
+- The reaction tests covered different alert types, reports with both passing and failing tests, reduced motion and the full preview duration after waking from idle.
+- The notification tests covered paragraph and list boundaries for Codex and Claude Code, clipped bold text and inline code. The package test compares all ten runtime files changed since beta 1 with their source files.
+
 ## 0.9.0-beta.1
 
 On 28 December 2026 a clean export of the staged source passed 355 Node tests, the Electron suite and the Apple silicon package checks. The extracted app passed checksum, signature, architecture, resource, hook and hidden renderer checks. This beta uses an ad-hoc signature and has no Apple notarization.
