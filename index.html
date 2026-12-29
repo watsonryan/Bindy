@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-F4Ss4jTC4uT2QqZfrLLqqX/uLSqwdHUlWAk/kC7Gga4=' 'sha256-/ALr/PcnjNGqvya2wjWPiUgW9sZxmS4v/L1AiG0BWlE=' 'sha256-MHtzmEnBmWypLxrfeMtiwDCs569xchz/ZBhILGG2eX4=' 'sha256-RupmQ5vOtjeo2YcXfnxvPPmv2sXTLfO8kVMpHNtLX+Y=' 'sha256-YkE8ZniieW8n13b2Dj1ZbSQhtrURsmrlM0FaHznvijU=' 'sha256-gQ9yE0cqM7o7O8HEgYLpnBb7stgSae2mjlMumCmbyFU=' 'sha256-usQtzAeLjw29LN7/DF1ge4FdSf8OCeZc4zIE8aCT5gE=' 'sha256-HaON5zQD9NwXby+eHFSysVquwom4qUztIKzvlWD9yqw=' 'sha256-cA7b5WPXhO4eNw4CY85DRlX8wMoGjgqKs+45zqr2mNY='; style-src 'sha256-S6VkpB+YilLGND+IDZsM0kQXr5OwiNxJ1erA91m9G2I=' 'sha256-7Jwy0yphSCF1pWP9HimLjHQhOlyBWhajvQzKuerVJc4=' 'sha256-5cF0zWPTZaEzSNLQkeALHNGqt/hIH3xcnM9O4kIJ5vQ=' 'sha256-SEGz3iCkeTtqf2ThpcF9CMS+eCp6V7TVXa0v5t/TpWM=' 'sha256-K9FRPE2c05hgrwRPJho4nPJtpI600LBciKjphQvidbs=' 'sha256-1QFaew2yUWr1d+nFV+zv7gYbbyUShztsY3FNbsjHPCA='; font-src data:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-F4Ss4jTC4uT2QqZfrLLqqX/uLSqwdHUlWAk/kC7Gga4=' 'sha256-/ALr/PcnjNGqvya2wjWPiUgW9sZxmS4v/L1AiG0BWlE=' 'sha256-1f122fuB9IYAhgU4cwkeDe4iwFkZZMQlKDJFOmCNNE0=' 'sha256-RupmQ5vOtjeo2YcXfnxvPPmv2sXTLfO8kVMpHNtLX+Y=' 'sha256-YkE8ZniieW8n13b2Dj1ZbSQhtrURsmrlM0FaHznvijU=' 'sha256-gQ9yE0cqM7o7O8HEgYLpnBb7stgSae2mjlMumCmbyFU=' 'sha256-usQtzAeLjw29LN7/DF1ge4FdSf8OCeZc4zIE8aCT5gE=' 'sha256-vFY997CjrgdESxoyjaatX18h1dwkuYJiV0/RCtQLf5k=' 'sha256-SVIDtafwd7jIKgUoUMUucuKIdFZz2TN+/tDpl6puV9Y=' 'sha256-m6Hlkn7kyV6bA66ua04lTlMUYGd3aFnGFT3T7BEoAsI='; style-src 'sha256-S6VkpB+YilLGND+IDZsM0kQXr5OwiNxJ1erA91m9G2I=' 'sha256-RBb38MTEZyPSHSAb3iuM4lN8oEjQCYEfefybZ4IIzWA=' 'sha256-5cF0zWPTZaEzSNLQkeALHNGqt/hIH3xcnM9O4kIJ5vQ=' 'sha256-SEGz3iCkeTtqf2ThpcF9CMS+eCp6V7TVXa0v5t/TpWM=' 'sha256-K9FRPE2c05hgrwRPJho4nPJtpI600LBciKjphQvidbs=' 'sha256-1QFaew2yUWr1d+nFV+zv7gYbbyUShztsY3FNbsjHPCA='; font-src data:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>Try Bindy · A desktop paperclip for Codex and Claude Code</title>
   <meta name="description" content="Try scripted terminal questions, command reviews and Quick ask right in the browser.">
   <link rel="icon" href="icon.png">
@@ -71,7 +71,11 @@ header strong svg { width:19px; color:var(--accent) }
 .icon { width:25px; height:25px; border-radius:6px; app-region:no-drag }
 .icon:hover { background:var(--subtle) }
 #connection { flex:none; color:var(--gold); font-size:11px; font-weight:600; app-region:no-drag }
-#connection::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:4px; background:currentColor }
+#connection:not(:has(span))::before,.providerState::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:4px; background:currentColor }
+.providerState { white-space:nowrap; color:var(--gold) }
+.providerState[data-state="interactive"] { color:var(--success) }
+.providerState[data-state="offline"] { color:var(--danger) }
+header:has(.providerState + .providerState) .grip { margin:0 }
 #connection[data-state="interactive"] { color:var(--success) }
 #connection[data-state="offline"] { color:var(--danger) }
 button:not(#buddy) svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
@@ -260,7 +264,7 @@ body.demo {
 
 /* Reply form, scoped to one live server request. */
 #decisionArea { display:flex; flex-direction:column; gap:10px; margin-top:10px }
-.questionGroup { display:grid; gap:7px }
+.questionGroup { display:grid; gap:7px; grid-template-columns:minmax(0,1fr) }
 .questionText,.reason { font-size:15px; margin:0 0 2px; line-height:1.38; overflow-wrap:anywhere; user-select:text }
 .qHeader { font:600 11px var(--mono); color:var(--muted) }
 .choiceOption { display:flex; align-items:center; text-align:left; justify-content:start; border:1px solid var(--border); border-radius:9px; padding:8px 10px; gap:9px; background:var(--card); overflow-wrap:anywhere }
@@ -270,6 +274,12 @@ body.demo {
 .choiceOption[aria-pressed="true"] { background:var(--selected); color:var(--accent); border-color:var(--accent); box-shadow:0 0 0 .5px var(--accent) }
 .choiceOption .dot { flex:none; width:14px; height:14px; border-radius:50%; background:var(--input); border:1.5px solid var(--border) }
 .choiceOption[aria-pressed="true"] .dot { border:4.5px solid var(--accent) }
+.choiceOption .multi { border-radius:3px }
+.choiceOption kbd { margin-left:auto; color:var(--muted); font:600 11px var(--mono); border:1px solid var(--border); border-radius:5px; padding:2px 5px }
+.choiceOption[aria-pressed="true"] kbd { color:var(--accent); border-color:currentColor }
+.customAnswer { justify-self:start; color:var(--accent); padding:3px; font-size:13px; font-weight:600 }
+span.expires { display:inline-block; font-variant-numeric:tabular-nums; margin-left:9px; color:var(--accent) }
+span.expires.urgent { color:var(--danger); font-weight:600 }
 .answerText { background:var(--input); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:14px; line-height:1.4; max-height:130px; resize:vertical; height:57px }
 .answerText::placeholder { color:var(--muted) }
 .answerText:focus { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) }
@@ -995,6 +1005,7 @@ SOFTWARE.
           <div class="project-notifications" id="noticeTools" hidden>
             <button class="notification-link" id="messageSession" hidden>Message session ↗</button>
             <button class="notification-link" id="viewChanges" hidden>View changes ↗</button>
+            <button class="notification-link" id="sessionMute" hidden>Mute session</button>
             <button class="notification-link" id="projectMute" hidden>Mute project</button>
             <button class="notification-link" id="seeSessions" hidden>View sessions ↗</button>
             <button class="notification-link" id="noticeHistory">History ↗</button>
@@ -1542,15 +1553,18 @@ class Inbox {
     const old = this.items.find(x => x.ticket === event.ticket);
     if (!old) return;
     this.dismiss(old);
+    if (old.kind === 'question' && !old.localTest && event.sent &&
+        ['submitted','resolved','forwarded'].includes(event.receipt)) return;
     const uncertain = event.receipt === 'uncertain';
-    if (!uncertain && !event.sent && !old.sending) return;
+    const expired = old.provider === 'claude' && event.receipt === 'expired';
+    if (!uncertain && !expired && !event.sent && !old.sending) return;
     // No answer drafts or command details live on in a receipt.
-    const {app, project, projectId, key, threadId, term, terminal, route, target, label} = old;
-    const receipt = {app, project, projectId, silenced:!!(event.silenced || old.silenced), key, threadId, term, terminal, route, target, label,
+    const {provider, app, project, projectId, key, threadId, term, terminal, route, target, label, sessionId} = old;
+    const receipt = {provider, app, project, projectId, sessionId, expired, silenced:!!(event.silenced || old.silenced), key, threadId, term, terminal, route, target, label,
       kind:'done', time:event.time, uncertain, text:event.reason,
-      receipt: uncertain ? 'Delivery uncertain.' : !event.sent ? 'Request closed.' :
+      receipt: expired ? 'Reply in Claude Code' : uncertain ? 'Delivery uncertain.' : !event.sent ? 'Request closed.' :
         event.receipt === 'forwarded' ? 'Reply sent to hook.' :
-        event.receipt === 'submitted' ? (old.action?.steer ? 'Sent to active turn.' : 'New turn submitted.') : 'Request resolved.'};
+        event.receipt === 'submitted' ? 'New turn submitted.' : 'Request resolved.'};
     if (this.add(receipt)) return receipt;
   }
 
@@ -1560,6 +1574,9 @@ class Inbox {
     const passive = x => sameSession(x) && !x.ticket && !x.receipt;
     const timed = Number.isSafeInteger(n.time);
     const time = timed ? n.time : Date.now();
+    if (n.provider==='claude' && !n.receipt && timed && (n.kind==='done' || n.guessed)) {
+      for (const x of this.items.filter(x=>x.expired && sameSession(x) && x.time<=time)) this.dismiss(x);
+    }
     // A Stop can arrive before a delayed permission hook, or echo a question
     // we already displayed. Retire only previews, never a live decision.
     if (n.provider === 'codex' && n.app === 'Codex' && n.key && n.turnId && !n.receipt) {
@@ -2175,7 +2192,7 @@ window.createReviewQueue=function createReviewQueue({items,show,leave,fold,termi
 
   let active=false, current, expanded=false, queue=[], confirmation, allowing;
   const skipped=new Set();
-  const pending=n=>n.kind==='approval'||n.kind==='question';
+  const pending=n=>n.kind==='approval'||n.kind==='question'||n.expired;
   function cancelApproval() {
     confirmation?.remove();
     confirmation=null;
@@ -2222,7 +2239,7 @@ window.createReviewQueue=function createReviewQueue({items,show,leave,fold,termi
         const target=[n.project,n.label,n.threadId?.slice(-8)||n.key?.slice(0,8)].filter(Boolean).join(' · ');
         const draft=n.drafts?.some(d=>d.choice!==null || d.text);
         const status=n.sending?'Sending…':draft?'Draft':!n.ticket?'Terminal only':'';
-        card.append(node('small',[n.app,n.kind==='approval'?'Approval':'Question',status].filter(Boolean).join(' · ')),
+        card.append(node('small',[n.app,n.expired?'Expired':n.kind==='approval'?'Approval':'Question',status].filter(Boolean).join(' · ')),
           node('h1',target||n.app),node('p',n.action?.questions?.[0]?.question||n.action?.reason||n.action?.title||n.text||''),
           button('reviewOpen','Open request ↵',()=>{ if (current===n) openCard(); }));
       }
@@ -2249,7 +2266,8 @@ window.createReviewQueue=function createReviewQueue({items,show,leave,fold,termi
     current=queue[Math.max(0,index)]||queue[0];
     const uncertain=removed && items.some(n=>n.uncertain && n.key===removed.key && n.app===removed.app &&
       n.time>=removed.time);
-    render(uncertain?'Check delivery in the original terminal.':removed?'Request closed.':'');
+    render(uncertain?'Check delivery in the original terminal.':removed && current?.expired?
+      'The reply window expired. Continue in the original terminal.':removed?'Request closed.':'');
     position.focus({preventScroll:true});
   }
   function open() {
@@ -2324,11 +2342,132 @@ window.createReviewQueue=function createReviewQueue({items,show,leave,fold,termi
     if (key==='r') {
       if (current.kind!=='question' || !current.ticket)
         return render(current.ticket?'Review the details and choose a decision.':'Answer in the original terminal.');
-      const field=byId('decisionArea').querySelector('.answerText:not(:disabled),.choiceOption:not(:disabled)');
+      const field=byId('decisionArea').querySelector('.answerText:not(:disabled):not([hidden]),.choiceOption:not(:disabled)');
       field?.focus();
     }
   },true);
   return {get active(){return active;},open,update,stop,confirm};
+};
+</script>
+  <script>'use strict';
+
+// Bind the picker to this card's draft. Only the answer fields cross IPC.
+window.drawQuestions=function drawQuestions({n,host,button,submit,el}) {
+  const d=n.action;
+  n.drafts??=d.questions.map(q=>({id:q.id,choice:null,text:''}));
+  function answers() {
+    return n.drafts.map(({id,choice,text,custom},i)=>({
+      id,choice:custom?null:choice,text:d.questions[i].textAsAlternative && !custom?'':text
+    }));
+  }
+  const submitBtn=button('replySubmit',n.localTest?'Test reply':d.steer?'Send to active turn':
+    d.follow?'Start new turn':'Send reply',()=>submit({answers:answers()}));
+  function updateReady() {
+    submitBtn.disabled=!!n.sending || !answers().every((a,i)=>a.choice!==null ||
+      (!d.questions[i].requiresChoice && a.text.trim()));
+  }
+  d.questions.forEach((q,i)=>{
+    const entry=n.drafts[i];
+    const group=el('div','questionGroup');
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label',q.question);
+    host.append(group);
+    const hints=[];
+    if (d.questions.length>1) hints.push((i+1)+' / '+d.questions.length+'  '+(q.header||''));
+    if (q.multiSelect) hints.push('Select one or more');
+    if (hints.length) group.append(el('div','qHeader',hints.join(' · ')));
+    group.append(el('p','questionText',q.question));
+    let custom,area;
+    const options=q.options.map((o,j)=>{
+      const option=el('button','choiceOption');
+      option.type='button';
+      const copy=el('span');
+      copy.append(el('b',null,o.label));
+      if (o.description) copy.append(el('small',null,o.description));
+      option.append(el('span',q.multiSelect?'dot multi':'dot'),copy);
+      if (j<9) {
+        const key=String(j+1);
+        option.setAttribute('aria-keyshortcuts',key);
+        option.append(el('kbd',null,key));
+      }
+      option.onclick=()=>{
+        if (q.multiSelect) {
+          const chosen=new Set(entry.custom?[]:entry.choice);
+          if (chosen.has(j)) chosen.delete(j);
+          else chosen.add(j);
+          entry.choice=chosen.size?[...chosen]:null;
+        } else entry.choice=!entry.custom && entry.choice===j?null:j;
+        entry.custom=false;
+        refresh();
+      };
+      group.append(option);
+      return option;
+    });
+    function refresh() {
+      options.forEach((node,k)=>{
+        const picked=q.multiSelect?entry.choice?.includes(k):entry.choice===k;
+        node.setAttribute('aria-pressed',String(!entry.custom && !!picked));
+      });
+      if (custom) {
+        area.hidden=!entry.custom;
+        custom.setAttribute('aria-expanded',String(!!entry.custom));
+        custom.textContent=entry.custom?'Back to choices':'Write my own answer';
+      }
+      updateReady();
+    }
+    if (q.allowText!==false) {
+      area=el('textarea','answerText');
+      area.dataset.question=String(i);
+      area.value=entry.text;
+      area.maxLength=q.textAsAlternative?2048:8192;
+      area.rows=2;
+      area.setAttribute('aria-label','Answer '+(i+1));
+      area.placeholder=q.requiresChoice?'Add a note to your choice (optional)…':
+        q.options.length?'Or write your own answer…':'Write your reply…';
+      area.oninput=()=>{ entry.text=area.value; updateReady(); };
+      area.onkeydown=e=>{
+        if (!d.follow && e.key==='Enter' && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          if (!submitBtn.disabled && !e.repeat) submitBtn.click();
+        }
+      };
+      if (q.textAsAlternative) {
+        custom=el('button','customAnswer');
+        custom.type='button';
+        custom.onclick=()=>{
+          entry.custom=!entry.custom;
+          refresh();
+          if (entry.custom) area.focus();
+        };
+        group.append(custom);
+      }
+      group.append(area);
+      if (entry.range) area.setSelectionRange(...entry.range);
+    }
+    refresh();
+  });
+};
+
+// Only the focused question receives digits. Never capture typing in a field,
+// move the cursor out of a different control, or trigger an approval.
+window.questionShortcut=function questionShortcut(e,host) {
+  if (e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || e.ctrlKey || e.metaKey ||
+      !/^(?:[1-9]|ArrowUp|ArrowDown)$/.test(e.key)) return;
+  const target=e.target;
+  if (target!==document && target!==document.body && target.id!=='reviewPosition' &&
+      !target.matches?.('.choiceOption')) return;
+  const group=target.closest?.('.questionGroup') || host.querySelector('.questionGroup');
+  const options=Array.from(group?.querySelectorAll('.choiceOption:enabled')||[]);
+  if (!options.length) return;
+  const digit=Number(e.key);
+  const current=options.indexOf(target);
+  const index=digit?digit-1:e.key==='ArrowDown'?(current+1)%options.length:
+    current<=0?options.length-1:current-1;
+  const option=options[index];
+  if (!option) return;
+  e.preventDefault();
+  option.focus();
+  if (digit && !e.repeat) option.click();
 };
 </script>
   <script>'use strict';
@@ -2348,7 +2487,7 @@ let repo, busy = false, compact = false, latest = '', failure = null, canCompose
 let draft, demoStopped = false;
 let images=[],addingImage=false;
 const controls = ['folder', 'detach', 'reset', 'agent', 'model', 'mode', 'prompt', 'sample'];
-let chatMood = 'idle', autoFold, shortcutLabel = '⌘⇧Space';
+let chatMood = 'idle', autoFold, countdown, shortcutLabel = '⌘⇧Space';
 const alerts = new Inbox();
 const notices = alerts.items;
 let resumeChat = false, shown = null, lastCount = 0;
@@ -2378,11 +2517,21 @@ function fold(value) {
   character.fold(value);
   $('widget').classList.toggle('small', value);
   $('bubble').hidden = value;
-  if (value) { clearTimeout(autoFold); $('prompt').blur(); }
+  if (value) { clearTimeout(autoFold); clearInterval(countdown); $('prompt').blur(); }
   layout();
 }
-let mutedProjects = new Set(), group = [];
+let mutedProjects = new Set(), mutedSessions = new Set(), group = [];
+const mutedNotice = n => mutedProjects.has(n.projectId) || mutedSessions.has(n.sessionId);
 function updateMuteButton() {
+  const session = $('sessionMute');
+  session.hidden = group.length>1 || !shown?.sessionId || !shown.projectId || !ui?.muteSession ||
+    !['codex','claude'].includes(shown.provider);
+  if (!session.hidden) {
+    const muted=mutedSessions.has(shown.sessionId);
+    session.textContent=muted?'Unmute session':'Mute session';
+    session.title=session.textContent+' · '+destination(shown);
+    session.setAttribute('aria-pressed',String(muted));
+  }
   const button = $('projectMute');
   button.hidden = group.length>1 || !shown?.projectId || !ui?.muteProject;
   if (button.hidden) return;
@@ -2391,6 +2540,18 @@ function updateMuteButton() {
   button.title = button.textContent+' · '+shown.project;
   button.setAttribute('aria-pressed',String(muted));
 }
+$('sessionMute').onclick = async () => {
+  const n = shown;
+  if (!n?.sessionId || !ui?.muteSession) return;
+  try {
+    const result=await ui.muteSession(n.sessionId,!mutedSessions.has(n.sessionId));
+    if (result.error) throw Error(result.error);
+    mutedSessions=new Set(result.muted);
+    updateMuteButton();
+  } catch (e) {
+    if (shown===n) $('terminalHelp').textContent=e.message;
+  }
+};
 $('projectMute').onclick = async () => {
   const n = shown;
   if (!n?.projectId || !ui?.muteProject) return;
@@ -2411,7 +2572,25 @@ function noticeType(n) {
   return n.guessed || n.action?.follow ? 'Possible question' : 'Question';
 }
 function destination(n) {
-  return [n.key?.slice(0, 8), n.label || n.project || n.app].filter(Boolean).join(' · ');
+  return [n.label || n.project || n.app, n.key?.slice(0, 8)].filter(Boolean).join(' · ');
+}
+function terminalReason(n) {
+  if (n.guessed) return 'This question came from a chat message without a reply request.';
+  if (n.provider==='claude') {
+    const reasons={
+      passive:'This session uses the alerts-only hook. Check Enable replies in Setup.',
+      alerts:'Replies are disabled in this terminal.',
+      connection:'The Claude hook couldn’t reach the reply listener. Check Setup.',
+      agent:'Replies are available only for top-level sessions.',
+      mode:'This Claude permission mode keeps this decision in the terminal.',
+      tool:'Bindy supports Claude questions and foreground Bash approvals only.',
+      unsupported:'This request format or its contents require review in Claude Code.'
+    };
+    return reasons[n.reviewIssue] || 'Claude sent a preview without a live reply request.';
+  }
+  if (n.provider==='codex') return n.asyncQuestion?'No live reply connection for this message. Answer in the original terminal.':
+    'No matching live request from this Codex chat.';
+  return 'This alert has no reply connection.';
 }
 function badge() {
   if (lastCount !== notices.length) {
@@ -2464,6 +2643,7 @@ function drawList() {
   });
 }
 function leaveCard() {
+  clearInterval(countdown);
   if (shown?.drafts) {
     // A selection event can still be queued when switching via the menu.
     $('decisionArea').querySelectorAll('.answerText').forEach(area => {
@@ -2520,7 +2700,7 @@ function dismissCard(n) {
   for (const item of group.length>1 ? group : [n]) alerts.dismiss(item);
 }
 function waitingCount() {
-  return new Set(notices.filter(item=>!item.silenced && !mutedProjects.has(item.projectId) &&
+  return new Set(notices.filter(item=>!item.silenced && !mutedNotice(item) &&
     (item.kind==='question'||item.kind==='approval')).map(item=>item.sessionId||item.key)).size;
 }
 function reportNotice(n,outcome) {
@@ -2548,8 +2728,8 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   $('notice').dataset.kind = n.kind;
   $('widget').dataset.mood = done && !n.uncertain && !n.failed ? 'done' : 'alert';
   $('noticeType').textContent = noticeType(n);
-  $('noticeWhere').textContent = [n.key?.slice(0, 8), n.project].filter(Boolean).join(' · ');
-  $('noticeWhere').title = n.label || n.project || '';
+  $('noticeWhere').textContent = [n.label || n.project, n.label && n.label!==n.project && n.project].filter(Boolean).join(' · ') || n.key?.slice(0,8) || '';
+  $('noticeWhere').title = destination(n);
   $('origin').hidden = !n.threadId || n.app !== 'Codex' || preview;
   $('origin').open = false;
   $('originInfo').textContent = [n.label, n.threadId].filter(Boolean).join(' · ');
@@ -2564,10 +2744,8 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
     (n.guessed ? ' may have a question.' : ' has a question.') : ' needs your approval.');
   $('noticeText').textContent = n.text || '';
   $('noticeText').hidden = !n.text;
-  $('route').textContent = 'Terminal only · ' + (done ? 'See the full reply in the original session.' :
-    question ? 'Reply in the original session.' : 'Review and decide in the original session.');
+  $('route').textContent = 'Terminal only · ' + (done ? 'See the full reply in the original session.' : terminalReason(n));
   if (done && summary(n)) $('route').textContent=summary(n);
-  if (n.asyncQuestion && !n.action) $('route').textContent='Codex sent a message without a verified live reply target. Answer in the original terminal.';
   $('seeSessions').hidden=!ui?.dashboard || !done || !!n.receipt;
   $('messageSession').hidden=!canCompose || !done || grouped || n.provider!=='codex' || !n.sessionId || !n.threadId;
   $('messageSession').onclick=()=>ui.compose(n.sessionId);
@@ -2591,21 +2769,22 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
     $('noticeTitle').textContent = n.receipt;
     $('route').textContent = n.localTest ? 'No settings changed.' : preview ? 'Check the matching terminal tab.' : n.uncertain ?
       'Check the original terminal before trying again.' : 'Check the original terminal for the outcome.';
+    if (n.expired) $('route').textContent='The reply window expired. No answer was sent.';
   }
   $('terminal').hidden = grouped || !n.terminal;
   $('terminal').disabled = false;
   $('terminal').title = n.findTab ? 'Find this Codex tab across Spaces. macOS may ask for Automation access to iTerm.' : '';
-  $('terminal').textContent = n.terminal ? 'Show ' + n.terminal : '';
+  $('terminal').textContent = n.terminal ? terminalAction(n) : '';
   $('separate').firstChild.textContent = resumeChat ? 'Back to chat ' : 'Quick ask ';
   badge();
   fold(false);
-  if ((combine || preview) && !mutedProjects.has(n.projectId)) {
+  if ((combine || preview) && !mutedNotice(n)) {
     character.react({...n,count:waitingCount()});
   }
   markPreview(n.example || (done ? 'exampleDone' : question ? 'exampleQuestion' : 'exampleApproval'));
   if (preview && n.demoId) renderTerminal(n.demoId);
   document.querySelector('.contents').scrollTop = 0;
-  if (done && !n.uncertain && !preview && !resumeChat) {
+  if (done && !n.uncertain && !n.expired && !preview && !resumeChat) {
     const expire = () => {
       if (shown !== n || compact) return;
       if ($('notice').matches(':hover') || document.getSelection()?.toString()) {
@@ -2633,6 +2812,7 @@ function onNotice(n) {
   catch (error) { reportNotice(n,'failed'); throw error; }
 }
 function receiveNotice(n) {
+  if (n.sessionMuted && n.sessionId) mutedSessions.add(n.sessionId);
   if (n.kind === 'closed') {
     const closing = shown?.ticket && shown.ticket === n.ticket;
     const receipt = alerts.close(n);
@@ -2644,11 +2824,11 @@ function receiveNotice(n) {
     if (closing && !compact) {
       // Never replace a button under a pending click with another approval.
       if (receipt) return showNotice(receipt);
-      if (notices.length) return showList();
-      return showNotice();
+      if (notices.length && (!n.sent || notices.some(item=>!item.receipt || item.uncertain || item.expired))) return showList();
+      return showNotice(null);
     }
     if (closing) leaveCard();
-    if (compact && receipt?.uncertain && !receipt.silenced && !mutedProjects.has(receipt.projectId))
+    if (compact && receipt?.uncertain && !receipt.silenced && !mutedNotice(receipt))
       return showNotice(receipt);
     if (!compact && !$('alertList').hidden && !notices.length) return showNotice();
     badge();
@@ -2704,6 +2884,9 @@ $('dismiss').onclick = () => {
   showNotice();
 };
 $('terminal').onclick = () => openTerminal();
+function terminalAction(n) {
+  return n.terminal==='tmux pane' && !n.term ? 'Find in tmux' : 'Show ' + n.terminal;
+}
 async function openTerminal(linkOnly = false) {
   const n = shown;
   const button = $('terminal');
@@ -2717,14 +2900,15 @@ async function openTerminal(linkOnly = false) {
   catch { /* Keep the alert available for retry if the IPC call fails. */ }
   if (shown !== n) return;
   button.disabled = false;
-  button.textContent = 'Show ' + n.terminal;
+  button.textContent = terminalAction(n);
   if (opened === true) return fold(true);
   const app = n.terminal.replace(/ (tab|pane|terminal)$/, '');
   const help = $('terminalHelp');
   const reasons = {
     expired:'This alert’s terminal link expired.',
     selected:'Pane selected. Bring its terminal window forward.',
-    ambiguous:app!=='iTerm' ? 'More than one pane matches. Choose the original pane in '+app+'.' : 'Several iTerm panes are running Codex in this folder. Bindy can’t tell which one sent this alert.',
+    detached:'Attach a terminal to the tmux session, then try again.',
+    ambiguous:'Several '+app+' panes match. Choose the original pane in your terminal.',
     missing:'Couldn’t find the matching '+app+' session. It may have closed.',
     offscreen:app+' didn’t show the selected pane. Check your other Spaces in Mission Control.',
     denied:'To show that session, allow '+app+' control in System Settings → Privacy & Security → Automation.'
@@ -2967,6 +3151,8 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); $('reader').close(); }
     return;
   }
+  if (!compact && shown?.action?.kind==='question' && !shown.sending && !$('notice').hidden)
+    window.questionShortcut(e,$('decisionArea'));
   if (e.key === 'Escape' && !compact) { toggle(); if (ui) ui.release(); }
   if (preview && (e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'Space') {
     e.preventDefault(); showChat();
@@ -3176,8 +3362,20 @@ function drawDecision(n) {
     route.textContent='Local test · Your answer stays in Bindy. No settings change.';
   } else if (n.provider === 'claude') {
     route.replaceChildren(n.app + ' · ',el('b',null,destination(n)));
-    if (n.expires) route.append(el('div','expires','Reply by ' + new Date(n.expires).toLocaleTimeString() +
-      ' or continue in the terminal.'));
+    if (n.expires) {
+      const clock=el('span','expires');
+      clock.setAttribute('role','timer');
+      clock.setAttribute('aria-live','off');
+      route.append(clock);
+      const tick=()=>{
+        const seconds=Math.max(0,Math.ceil((n.expires-Date.now())/1000));
+        clock.textContent=seconds+'s left';
+        clock.classList.toggle('urgent',seconds<=10);
+        if (!seconds) clearInterval(countdown);
+      };
+      countdown=setInterval(tick,1000);
+      tick();
+    }
   } else if (d.steer) {
     route.replaceChildren('Active turn in ',target,el('div','expires',
       'Bindy matches each answer to its question in this terminal.'));
@@ -3229,57 +3427,7 @@ function drawDecision(n) {
     if (d.accept) button('approveOnce',d.turnScope ? 'Allow for turn' : 'Approve once',() => submitDecision({decision:'accept'}));
   } else {
     if (d.follow) host.append(el('p','caution','Sending starts a new model turn in this chat. Enter adds a line.'));
-    if (!n.drafts) n.drafts = d.questions.map(q => ({id:q.id,choice:null,text:''}));
-    function updateReady() {
-      const ready = n.drafts.every((a,i) => a.choice !== null ||
-        (!d.questions[i].requiresChoice && !!a.text.trim()));
-      submitBtn.disabled = !ready || !!n.sending;
-    }
-    const submitBtn = button('replySubmit',n.localTest ? 'Test reply' : d.steer ? 'Send to active turn' : d.follow ? 'Start new turn' : 'Send reply', () =>
-      submitDecision({answers:n.drafts.map(({id,choice,text}) => ({id,choice,text}))}));
-    d.questions.forEach((q,i) => {
-      const entry = n.drafts[i];
-      const group = el('div','questionGroup');
-      if (d.questions.length > 1) group.append(el('div','qHeader', (i+1) + ' / ' + d.questions.length + '  ' + q.header));
-      group.append(el('p','questionText',q.question));
-      const options = [];
-      q.options.forEach((o,j) => {
-        const option = el('button','choiceOption');
-        option.type = 'button';
-        option.setAttribute('aria-pressed',String(entry.choice === j));
-        const copy = el('span');
-        copy.append(el('b',null,o.label));
-        if (o.description) copy.append(el('small',null,o.description));
-        option.append(el('span','dot'), copy);
-        option.onclick = () => {
-          entry.choice = entry.choice === j ? null : j;
-          options.forEach((node,k) => node.setAttribute('aria-pressed',String(entry.choice === k)));
-          updateReady();
-        };
-        options.push(option);
-        group.append(option);
-      });
-      if (q.allowText === false) { host.append(group); return; }
-      const area = el('textarea','answerText');
-      area.dataset.question = String(i);
-      area.value = entry.text;
-      area.maxLength = 8192;
-      area.rows = 2;
-      area.setAttribute('aria-label','Answer ' + (i + 1));
-      area.placeholder = q.requiresChoice ? 'Add a note to your choice (optional)…' :
-        q.options.length ? 'Or write your own answer…' : 'Write your reply…';
-      area.oninput = () => { entry.text = area.value; updateReady(); };
-      area.onkeydown = e => {
-        if (!d.follow && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-          e.preventDefault();
-          if (!submitBtn.disabled) submitBtn.click();
-        }
-      };
-      group.append(area);
-      host.append(group);
-      if (entry.range) area.setSelectionRange(...entry.range);
-    });
-    updateReady();
+    window.drawQuestions({n,host,button,submit:submitDecision,el});
   }
   host.append(controls,feedback);
   if (n.sending) showSending();
@@ -3603,9 +3751,16 @@ async function start() {
       const indicator = $('connection');
       indicator.hidden = false;
       indicator.dataset.state = status.state;
-      indicator.title = status.detail+' Open alert setup.';
+      const providers=status.providers || [];
+      indicator.title = (providers.map(p=>p.app+' · '+p.label).join('\n') || status.detail)+'\nOpen alert setup';
+      indicator.setAttribute('aria-label',indicator.title);
       indicator.onclick=()=>ui.settings?.('setup');
       indicator.textContent = status.needsReview ? 'Finish setup' : ({interactive:'Interactive', alerts:'Alerts only', offline:'Offline'})[status.state];
+      if (providers.length) indicator.replaceChildren(...providers.map(p=>{
+        const badge=el('span','providerState',p.app);
+        badge.dataset.state=p.state;
+        return badge;
+      }));
     }
     updateConnection(data.connection);
     ui.connectionChanged?.(updateConnection);
@@ -3652,9 +3807,11 @@ async function start() {
       $('noticeTools').hidden=$('listHistory').hidden=false;
       $('noticeHistory').onclick=$('listHistory').onclick=()=>ui.settings('notifications');
       mutedProjects=new Set(data.muted);
-      ui.mutedProjects?.(ids=>{
+      mutedSessions=new Set(data.mutedSessions);
+      ui.mutedProjects?.((ids,sessions)=>{
         mutedProjects=new Set(ids);
-        if (shown && mutedProjects.has(shown.projectId)) character.stop();
+        mutedSessions=new Set(sessions);
+        if (shown && mutedNotice(shown)) character.stop();
         updateMuteButton();
       });
       $('settings').onclick = () => ui.settings();
@@ -3676,9 +3833,10 @@ async function start() {
       review.open();
       await ui.focusAsk();
     });
-    ui.openAlerts?.(id=>{
+    ui.openAlerts?.(({id,ticket}={})=>{
       review.stop();
-      const target=id && notices.find(n=>n.sessionId===id && (n.kind==='question'||n.kind==='approval'));
+      const target=id && notices.find(n=>n.sessionId===id && n.ticket===ticket &&
+        (n.kind==='question'||n.kind==='approval'));
       if (target) showNotice(target);
       else showList();
     });
