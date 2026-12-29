@@ -1,5 +1,13 @@
 # Bindy verification
 
+## 0.9.0-beta.1
+
+On 28 December 2026 a clean export of the staged source passed 355 Node tests, the Electron suite and the Apple silicon package checks. The extracted app passed checksum, signature, architecture, resource, hook and hidden renderer checks. This beta uses an ad-hoc signature and has no Apple notarization.
+
+- The Sessions tests covered keyboard search, switching between agents and reviewing the selected request. Terminal tests simulated stale tmux targets, detached sessions and ambiguous panes. A read-only check matched one live Codex process and one live Claude Code process to their tmux panes without switching either pane.
+- The desktop tests exercised question shortcuts, multiple selections, custom answers, quiet replies and the terminal fallback after a timeout. Claude Code 2.1.354 accepted multiple selections and custom answers with a local scripted provider.
+- The notification tests covered per-session mutes, restoring mutes after restart and hiding successful completion alerts while retaining history.
+
 ## 0.8.0-beta.1
 
 On 27 December 2026 the local Apple silicon build passed 326 Node tests, the Electron suite and package checks. The extracted app passed checksum, signature, architecture, resource, CLI, hook and hidden renderer checks. This build uses an ad-hoc signature and has no Apple notarization.

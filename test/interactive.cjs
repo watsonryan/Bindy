@@ -148,15 +148,18 @@ if (!process.versions.electron) {
         assert.equal(steers[0].threadId,A);
         assert.equal(steers[0].expectedTurnId,turnId);
         assert.match(steers[0].input[0].text,/Which orbit\?[\s\S]*LEO[\s\S]*Circular, please\./);
-        await until(async()=>!await visible('#replySubmit'),'steer acknowledgement');
-        await click('#dismiss');
-        await until(()=>exec('compact && notices.length===0'),'empty inbox');
+        await until(()=>exec('compact && notices.length===0'),'answered question folds without a receipt');
         sockets.get(A).receive({id:17,method:'item/tool/requestUserInput',
           params:{threadId:A,turnId,itemId:'q',isBlocking:true,questions:[
             {id:'x',question:'Which frame?',header:'Frame',isSecret:false,isOther:true,
               options:[{label:'ICRF',description:'Inertial'},{label:'ITRF',description:'Earth fixed'}]}
           ]}});
         await show('#notice');
+        await show('#decisionArea .choiceOption');
+        const selected=await exec('({id:shown.sessionId,ticket:shown.ticket})');
+        win.webContents.send('open-alerts',{...selected,ticket:'expired'});
+        await show('.inboxRow');
+        win.webContents.send('open-alerts',selected);
         await show('#decisionArea .choiceOption');
         await click('.choiceOption');
         await show('.answerText');
@@ -188,7 +191,7 @@ if (!process.versions.electron) {
         await click('#replySubmit');
         await until(() => replies.length === 2,'answer in A');
         assert.deepEqual(replies[1],{thread:A,id:17,result:{answers:{x:{answers:['ICRF','user_note: Keep J2000.']}}}});
-        await until(async () => !await visible('#replySubmit'),'question to resolve');
+        await until(()=>exec("compact && notices.length===1 && notices[0].receipt==='Request resolved.'"),'only the approval receipt remains');
         approval(A,18);
         await show('#declineOnce');
         await click('#declineOnce');

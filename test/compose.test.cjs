@@ -70,8 +70,11 @@ test('viewing a loaded chat preserves the draft, exposes only its stream, and cl
   assert(!calls.includes('thread/items/list'));
   const {destinations}=await client.destinations();
   const active=destinations.find(d=>d.mode==='working');
+  assert.equal(active.app,'Codex');
+  assert.equal(destination.app,active.app);
   assert(active.identity && active.identity===destination.identity);
   const data=await client.conversation({id:active.id});
+  assert.equal(data.destination.app,active.app);
   assert(data.stream && data.destination.identity===active.identity);
   assert.equal(data.turns[0].messages[0].text,'Fixture reply');
   assert.doesNotMatch(JSON.stringify(data),/0199a213|private prompt|hidden/);

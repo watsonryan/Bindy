@@ -17,7 +17,7 @@ function questions(input) {
     if (!only(q,['question','header','options','multiSelect']) ||
         !line(q.question,2048) || !line(q.header,160) || seen.has(q.question) ||
         ['__proto__','constructor','prototype'].includes(q.question) ||
-        (q.multiSelect !== undefined && q.multiSelect !== false) ||
+        (q.multiSelect !== undefined && typeof q.multiSelect !== 'boolean') ||
         !Array.isArray(q.options) || q.options.length < 2 || q.options.length > 4) return null;
     seen.add(q.question);
     const labels = new Set();
@@ -27,20 +27,30 @@ function questions(input) {
       labels.add(opt.label);
     }
     items.push({id:'q'+items.length, header:q.header, question:q.question, options:q.options,
-      allowText:false, requiresChoice:true});
+      multiSelect:q.multiSelect===true,allowText:true,requiresChoice:false,textAsAlternative:true});
   }
   return { kind:'question', questions:items };
 }
 
+function restriction(e) {
+  if (!id(e?.session_id) || !line(e.cwd,4096) || !path.isAbsolute(e.cwd)) return 'unsupported';
+  if (e.agent_id != null || e.agent_type != null) return 'agent';
+  const ask=e.hook_event_name==='PreToolUse' && e.tool_name==='AskUserQuestion';
+  const bash=e.hook_event_name==='PermissionRequest' && e.tool_name==='Bash';
+  if (e.mcp_server != null || (!ask && !bash)) return 'tool';
+  if (!['default','manual','plan','acceptEdits'].includes(e.permission_mode) &&
+      !(ask && e.permission_mode==='auto')) return 'mode';
+}
+
+function reviewIssue(e) {
+  return restriction(e) || (describe(e)?'connection':'unsupported');
+}
+
 function describe(e) {
-  if (!id(e?.session_id) || !line(e.cwd,4096) || !path.isAbsolute(e.cwd) ||
-      e.agent_id != null || e.agent_type != null || e.mcp_server != null ||
-      !['default','manual','plan','acceptEdits'].includes(e.permission_mode)) return null;
-  if (e.hook_event_name === 'PreToolUse' && e.tool_name === 'AskUserQuestion' && id(e.tool_use_id))
-    return questions(e.tool_input);
+  if (restriction(e)) return null;
+  if (e.tool_name === 'AskUserQuestion') return id(e.tool_use_id) ? questions(e.tool_input) : null;
   const input = e.tool_input;
-  if (e.hook_event_name !== 'PermissionRequest' || e.tool_name !== 'Bash' ||
-      !only(input,['command','description','timeout','run_in_background']) ||
+  if (!only(input,['command','description','timeout','run_in_background']) ||
       !line(input.command,8192) || (input.description !== undefined && !safeText(input.description,1024)) ||
       (input.run_in_background !== undefined && input.run_in_background !== false) ||
       (input.timeout !== undefined && (!Number.isSafeInteger(input.timeout) || input.timeout <= 0))) return null;
@@ -63,12 +73,22 @@ function response(e, input) {
   const answers = {};
   for (const [i,q] of action.questions.entries()) {
     const a = input.answers[i];
-    if (!only(a,['id','choice','text']) || a.id !== q.id || !Number.isInteger(a.choice) ||
-        a.choice < 0 || a.choice >= q.options.length || (a.text !== undefined && a.text !== '')) return null;
-    answers[q.question] = q.options[a.choice].label;
+    if (!only(a,['id','choice','text']) || a.id !== q.id) return null;
+    if (a.choice === null) {
+      if (!safeText(a.text,2048) || !a.text.trim()) return null;
+      answers[q.question] = a.text.trim();
+      continue;
+    }
+    if (a.text !== undefined && a.text !== '') return null;
+    const choices = q.multiSelect ? a.choice : [a.choice];
+    if (!Array.isArray(choices) || !choices.length || choices.length > q.options.length ||
+        new Set(choices).size !== choices.length ||
+        choices.some(i=>!Number.isInteger(i) || i < 0 || i >= q.options.length)) return null;
+    // Claude expects a comma-separated string in option order.
+    answers[q.question] = q.options.filter((_,i)=>choices.includes(i)).map(o=>o.label).join(', ');
   }
   return { hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'allow',
     updatedInput:{questions:e.tool_input.questions,answers}} };
 }
 
-module.exports = { describe, response, id };
+module.exports = { describe, response, reviewIssue, id };

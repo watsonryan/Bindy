@@ -65,10 +65,12 @@ function preview(event, questions) {
   }
   event.text = lo ? format(lo) : '';
 }
+function agentName(provider) {
+  return provider==='codex' ? 'Codex' : provider==='claude' ? 'Claude Code' : null;
+}
 function normalize(provider, e, env = process.env, time = Date.now()) {
   if (!e || typeof e !== 'object' || env.BINDY_INTERNAL === '1') return null;
-  const app = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude Code' :
-    provider === 'api' ? clean(e.source, 22) || 'Agent' : null;
+  const app = provider === 'api' ? clean(e.source, 22) || 'Agent' : agentName(provider);
   if (!app) return null;
   const tool = clean(e.tool_name, 100);
   const input = e.tool_input || {};
@@ -154,6 +156,8 @@ function validate(x) {
     term:typeof x.term === 'string' && Object.hasOwn(terminals,x.term) ? x.term : '' };
   if (['codex', 'claude', 'api'].includes(x.provider)) event.provider = x.provider;
   if (event.provider === 'claude' && event.kind === 'done' && x.failed === true) event.failed = true;
+  if (event.provider==='claude' && ['question','approval'].includes(event.kind) &&
+      ['passive','alerts','connection','unsupported','agent','tool','mode'].includes(x.reviewIssue)) event.reviewIssue=x.reviewIssue;
   if (typeof x.projectId === 'string' && /^[a-f0-9]{16}$/.test(x.projectId)) event.projectId = x.projectId;
   if (typeof x.call === 'string' && /^[a-f0-9]{12}$/.test(x.call)) event.call = x.call;
   if (event.provider==='codex' && event.kind==='approval' && typeof x.previewKey==='string' &&
@@ -184,4 +188,4 @@ function createApprovalFilter() {
     return true;
   };
 }
-module.exports = { createApprovalFilter, normalize, validate, terminals, callDigest, frameLimit, projectInfo, clean };
+module.exports = { createApprovalFilter, normalize, validate, terminals, callDigest, frameLimit, projectInfo, agentName, clean };

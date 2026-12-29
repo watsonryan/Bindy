@@ -136,7 +136,8 @@ function controls({ keys, quickAsk, onDashboard, onCompose, onCapture, onSelecti
     const pause=dnd?'Do Not Disturb':until?'Snoozed until '+new Date(until).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):'';
     tray.setToolTip(['Bindy',pause,count && count+' pending'].filter(Boolean).join(' · '));
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label:{interactive:'Interactive',alerts:'Notifications only',offline:'Alerts offline'}[connection.state], enabled:false },
+      ...(connection.providers?.length ? connection.providers.map(p=>({label:p.app+' · '+p.label,enabled:false})) :
+        [{label:online?'Notifications only':'Alerts offline',enabled:false}]),
       ...(onDashboard ? [{ label:'Sessions…', click:()=>onDashboard() }] : []),
       ...(onCompose ? [{ label:'Send to session…', click:()=>onCompose() }] : []),
       ...(shortcuts.capture ? [action('capture','Capture screenshot…',onCapture)] : []),
@@ -258,8 +259,9 @@ function controls({ keys, quickAsk, onDashboard, onCompose, onCapture, onSelecti
     previewPersonality:()=>previewPersonality(),
     appearance:saveAppearance,
     providers:() => {
-      if (!probe) probe=getStatus().then(info=>{
+      if (!probe) probe=getStatus().then(async info=>{
         onCodexStatus(info.codex);
+        await refreshClaude?.();
         return info;
       }).finally(()=>{ probe=null; });
       return probe;
@@ -297,7 +299,8 @@ function controls({ keys, quickAsk, onDashboard, onCompose, onCapture, onSelecti
       if (quiet!==(snapshot.dnd || snapshot.until)) menu();
     },
     connection(next) {
-      const changed=connection.state!==next.state || connection.needsReview!==next.needsReview;
+      const changed=connection.state!==next.state || connection.needsReview!==next.needsReview ||
+        JSON.stringify(connection.providers)!==JSON.stringify(next.providers);
       connection=next;
       send('connection',next);
       if (changed) menu();

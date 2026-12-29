@@ -64,4 +64,4 @@ async function loaded(call,wanted) {
   return ids;
 }
 
-module.exports={withClient,loaded,unavailable};
+module.exports={provider:'codex',withClient,loaded,unavailable};

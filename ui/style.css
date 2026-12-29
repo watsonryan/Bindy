@@ -24,7 +24,11 @@ header strong svg { width:19px; color:var(--accent) }
 .icon { width:25px; height:25px; border-radius:6px; app-region:no-drag }
 .icon:hover { background:var(--subtle) }
 #connection { flex:none; color:var(--gold); font-size:11px; font-weight:600; app-region:no-drag }
-#connection::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:4px; background:currentColor }
+#connection:not(:has(span))::before,.providerState::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:4px; background:currentColor }
+.providerState { white-space:nowrap; color:var(--gold) }
+.providerState[data-state="interactive"] { color:var(--success) }
+.providerState[data-state="offline"] { color:var(--danger) }
+header:has(.providerState + .providerState) .grip { margin:0 }
 #connection[data-state="interactive"] { color:var(--success) }
 #connection[data-state="offline"] { color:var(--danger) }
 button:not(#buddy) svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round }
@@ -213,7 +217,7 @@ body.demo {
 
 /* Reply form, scoped to one live server request. */
 #decisionArea { display:flex; flex-direction:column; gap:10px; margin-top:10px }
-.questionGroup { display:grid; gap:7px }
+.questionGroup { display:grid; gap:7px; grid-template-columns:minmax(0,1fr) }
 .questionText,.reason { font-size:15px; margin:0 0 2px; line-height:1.38; overflow-wrap:anywhere; user-select:text }
 .qHeader { font:600 11px var(--mono); color:var(--muted) }
 .choiceOption { display:flex; align-items:center; text-align:left; justify-content:start; border:1px solid var(--border); border-radius:9px; padding:8px 10px; gap:9px; background:var(--card); overflow-wrap:anywhere }
@@ -223,6 +227,12 @@ body.demo {
 .choiceOption[aria-pressed="true"] { background:var(--selected); color:var(--accent); border-color:var(--accent); box-shadow:0 0 0 .5px var(--accent) }
 .choiceOption .dot { flex:none; width:14px; height:14px; border-radius:50%; background:var(--input); border:1.5px solid var(--border) }
 .choiceOption[aria-pressed="true"] .dot { border:4.5px solid var(--accent) }
+.choiceOption .multi { border-radius:3px }
+.choiceOption kbd { margin-left:auto; color:var(--muted); font:600 11px var(--mono); border:1px solid var(--border); border-radius:5px; padding:2px 5px }
+.choiceOption[aria-pressed="true"] kbd { color:var(--accent); border-color:currentColor }
+.customAnswer { justify-self:start; color:var(--accent); padding:3px; font-size:13px; font-weight:600 }
+span.expires { display:inline-block; font-variant-numeric:tabular-nums; margin-left:9px; color:var(--accent) }
+span.expires.urgent { color:var(--danger); font-weight:600 }
 .answerText { background:var(--input); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:14px; line-height:1.4; max-height:130px; resize:vertical; height:57px }
 .answerText::placeholder { color:var(--muted) }
 .answerText:focus { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) }

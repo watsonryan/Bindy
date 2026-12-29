@@ -78,6 +78,103 @@ test('project mute survives restart and clear history, including same-name folde
   assert.equal(reloaded.record({...alert,time:3}),false);
 });
 
+test('session mutes follow valid session routes across restarts without muting siblings or leaking IDs',t=>{
+  const {open,file}=fixture(t);
+  const store=open(), a=notice();
+  const route={provider:a.provider,key:a.key,project:a.project,threadId:'private-thread'};
+  const b=normalize('codex',{hook_event_name:'Stop',cwd:'/private/one/orbit',session_id:'other'},{},2);
+  const c={...a,provider:'claude',app:'Claude Code',time:3};
+  store.change({type:'quietFocused',enabled:true});
+  assert.equal(store.sessionMuted(a),false);
+  const muted=store.setSessionMuted(route,true).mutedSessions;
+  assert.equal(muted.length,1);
+  assert.equal(muted[0].name,'orbit');
+  assert.equal(muted[0].app,'Codex');
+  assert.match(muted[0].id,/^[a-f0-9]{16}$/);
+  muted[0].name='forged';
+  assert.equal(store.setSessionMuted(route,true).mutedSessions.length,1);
+  assert(store.sessionMuted(a));
+  assert(!store.shouldCheckFocus(a));
+  assert(store.record(a));
+  assert.equal(store.snapshot().history[0].cause,'session');
+  assert(!store.record(b));
+  assert(!store.record(c));
+  store.setSessionMuted(c,true);
+  assert(store.record({...c,kind:'approval'}));
+  assert(store.record({...a,kind:'question'}));
+  store.change({type:'clear'});
+  const saved=fs.readFileSync(file,'utf8');
+  assert.doesNotMatch(saved,/private|Checks passed|forged/);
+  assert(!saved.includes(a.key));
+  const reloaded=open();
+  assert(reloaded.sessionMuted(route));
+  assert.equal(reloaded.snapshot().mutedSessions.length,2);
+  reloaded.change({type:'unmuteSession',id:muted[0].id});
+  assert(!reloaded.record(a));
+  assert(reloaded.record(c));
+  reloaded.setSessionMuted(c,false);
+  assert.equal(open().snapshot().mutedSessions.length,0);
+});
+
+test('session mutes respect private mode, invalid inputs and persisted project mutes',t=>{
+  const {open}=fixture(t),store=open(),a=notice();
+  assert.throws(()=>store.setSessionMuted({provider:'api',key:a.key},true));
+  assert.throws(()=>store.setSessionMuted({},true));
+  assert.throws(()=>store.setSessionMuted(a,1));
+  assert.throws(()=>store.change({type:'unmuteSession',id:'invalid'}));
+  store.record(a);
+  store.change({type:'mute',projectId:a.projectId});
+  const {mutedSessions}=store.setSessionMuted(a,true);
+  const hidden=open({privateMode:true});
+  assert.deepEqual(hidden.snapshot().mutedSessions,[]);
+  assert.throws(()=>hidden.setSessionMuted(a,false));
+  assert.throws(()=>hidden.change({type:'unmuteSession',id:mutedSessions[0].id}));
+  assert(hidden.record({...a,project:'',projectId:undefined}));
+  assert.equal(hidden.snapshot().history[0].cause,'session');
+  hidden.change({type:'groupCompletions',value:false});
+  const reloaded=open();
+  assert(reloaded.sessionMuted(a));
+  reloaded.setSessionMuted(a,false);
+  assert(reloaded.record(a));
+  assert.equal(reloaded.snapshot().history[0].cause,'muted');
+});
+
+test('invalid saved session mutes do not remove valid mutes or other preferences',t=>{
+  const {open,file}=fixture(t),store=open(),a=notice();
+  const {mutedSessions}=store.setSessionMuted(a,true);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8'));
+  const [valid]=saved.mutedSessions;
+  saved.mutedSessions.unshift(null,{...valid,provider:'api'},{...valid,name:'/path'},{...valid,id:'bad'});
+  fs.writeFileSync(file,JSON.stringify({...saved,showCompletions:false}));
+  const reloaded=open().snapshot();
+  assert.deepEqual(reloaded.mutedSessions,mutedSessions);
+  assert.equal(reloaded.showCompletions,false);
+});
+
+test('successful completion pop-ups can be disabled without filtering issues or changing timing preferences',t=>{
+  const {open,file}=fixture(t);
+  fs.writeFileSync(file,JSON.stringify({dnd:false,until:0,muted:[],minimumSeconds:30}),{mode:0o600});
+  const old=open();
+  assert.equal(old.snapshot().showCompletions,true);
+  assert.throws(()=>old.change({type:'showCompletions',value:'no'}));
+  old.change({type:'showCompletions',value:false});
+  old.change({type:'quietFocused',enabled:true});
+  const store=open(),a=notice();
+  assert.equal(store.snapshot().showCompletions,false);
+  assert.equal(store.shouldCheckFocus(a),false);
+  assert(store.record(a));
+  assert(store.record({...a,time:2,durationMs:500}));
+  assert(store.record({...a,time:3,durationMs:90000}));
+  assert(store.snapshot().history.every(e=>e.cause==='completions' && !e.short));
+  for (const item of [{failed:true},{kind:'question'},{kind:'approval'},{ticket:'t'},{receipt:'uncertain'}]) {
+    assert(!store.record({...a,time:4,...item}));
+  }
+  store.change({type:'showCompletions',value:true});
+  assert(!store.record({...a,time:5}));
+  assert(store.record({...a,time:6,durationMs:500}));
+  assert.equal(store.snapshot().history[0].cause,'short');
+});
+
 test('private mode hides mute names, project identifiers, user-defined sources and previews', t=>{
   const {open} = fixture(t);
   const alert = notice();

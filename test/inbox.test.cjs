@@ -110,6 +110,39 @@ test('live tickets coalesce only with verified passive echoes, in either order',
   }
 });
 
+test('acknowledged active-turn replies clear quietly while uncertain replies still warn', () => {
+  const inbox = new Inbox();
+  const other = event('approval', 1, { ticket:'other' });
+  const question = event('question', 2, { ticket:'q', action:{steer:true}, sending:true });
+  inbox.add(other);
+  inbox.add(question);
+  assert.equal(inbox.close({ticket:'q', sent:true, receipt:'submitted', time:3}), undefined);
+  assert.deepEqual(inbox.items, [other]);
+  assert(!inbox.add(question));
+  inbox.add({...question, ticket:'q2'});
+  assert(inbox.close({ticket:'q2', sent:true, receipt:'uncertain', time:4}).uncertain);
+});
+
+test('acknowledged replies close quietly and an expired Claude question keeps its terminal jump', () => {
+  const inbox=new Inbox();
+  for (const receipt of ['resolved','forwarded','submitted']) {
+    inbox.add(event('question',1,{ticket:receipt,sending:true}));
+    assert.equal(inbox.close({ticket:receipt,sent:true,receipt,time:2}),undefined);
+    assert.deepEqual(inbox.items,[]);
+  }
+  inbox.add(event('question',3,{ticket:'exp',provider:'claude',route:'jump',terminal:'tmux pane',
+    action:{},drafts:[{text:'private draft'}]}));
+  const expired=inbox.close({ticket:'exp',sent:false,receipt:'expired',time:4});
+  assert.equal(expired.route,'jump');
+  assert.equal(expired.provider,'claude');
+  assert.equal(expired.ticket,undefined);
+  assert.equal(expired.action,undefined);
+  assert.equal(expired.drafts,undefined);
+  assert.equal(expired.expired,true);
+  inbox.add(event('done',5,{provider:'claude',silenced:true}));
+  assert.deepEqual(inbox.items,[],'a later turn completion retires the handoff even when silenced');
+});
+
 test('uncertain deliveries survive other tickets, completions and delayed updates', () => {
   const inbox = new Inbox();
   const a = event('approval', 1, { ticket:'a', route:'route-a', call:'call-a' });

@@ -8,18 +8,28 @@ On macOS, use the terminal button on an alert. Its label tells you whether Bindy
 | Apple Terminal | Selects the tab with the matching terminal device and brings its window forward. | The same tab is selected in the visible front window. |
 | [Ghostty](https://ghostty.org/docs/features/applescript) | Focuses the matching terminal. Older scripting versions can match a unique working folder on a click. | Ghostty exposes the [terminal device](https://github.com/ghostty-org/ghostty/blob/main/macos/Ghostty.sdef) and reports that pane focused in the front window. |
 | [WezTerm](https://wezterm.org/cli/cli/activate-pane.html) | Activates a local pane through its CLI and opens WezTerm. | Exactly one [GUI client](https://wezterm.org/cli/cli/list-clients.html) reports the matching pane focused and WezTerm is frontmost. |
-| [tmux](https://man.openbsd.org/tmux) | Selects the window and pane on the local default server. Bindy can also bring forward an identifiable iTerm2 or Apple Terminal host. With other hosts, switch back to the terminal app yourself. | The pane and window are active and the attached client is in the focused iTerm2 or Terminal tab. |
+| [tmux](https://man.openbsd.org/tmux) | Selects the session, window and pane. Bindy can bring forward the hosting iTerm2, Terminal or Ghostty tab when it can match the client’s terminal device. With other hosts, bring the terminal app forward yourself. | A hook identifies the active pane and window, and Bindy confirms that the attached client is visible and focused. |
 | VS Code | Opens VS Code. The optional extension below also selects the integrated terminal. | Alerts stay on. An active terminal could be behind the editor. |
 
 **If the button cannot find your session**, make sure the agent is still running in the original project. The new integrations look for one foreground Codex or Claude Code process in that directory. Several clients in the same folder can make the match ambiguous. A private alert or a hook without usable terminal metadata may offer only the app. Linux and Windows have no terminal navigation or automatic focus silencing.
 
 macOS may ask for Automation access for iTerm2, Terminal or Ghostty. Review permissions in **System Settings → Privacy & Security → Automation**. If access is unavailable or the 600 ms focus check times out, the alert stays visible. A passive check never switches apps or tabs.
 
+### Jumping to a tmux session
+
+On macOS, Sessions shows the verified tmux session, window name and pane index when available. Search by any of those names, select a result with the arrow keys, and press **Enter**. Names are for display and search only. Bindy checks the live terminal again before switching, so moving a pane or resuming a session can be handled when the match is unique. Private and alerts-only modes disable label discovery.
+
+Use the terminal button in **Sessions** or on an alert. **Jump to latest request** (⌘⇧Enter) uses the same lookup. For discovered Claude Code sessions, **Terminal ↗** checks the running process and working directory again, then matches the terminal device to the tmux pane. This can distinguish two Claude Code terminals in the same folder.
+
+For Codex, Bindy checks the live terminal device even when a shared server reports an old iTerm tab or tmux pane. For recovered chats without terminal information, **Find in tmux** searches the default server when you click. Bindy hides this option if another known Codex chat shares the folder.
+
+If the destination session is detached and exactly one regular, writable client is connected to the server, Bindy switches that client to the destination. The previous session keeps running. If no client is attached, attach one in your terminal first. If several clients are available, attach to the intended session yourself. Bindy skips linked windows and sessions with multiple attached clients.
+
 ### Requirements
 
 - Ghostty needs macOS AppleScript support. Enable scripting if you disabled it in Ghostty.
 - WezTerm needs its CLI inside `/Applications/WezTerm.app` or a standard Homebrew bin directory. The CLI inventory can include window titles. Bindy uses pane metadata and discards the inventory.
-- tmux needs a standard Homebrew install, the default local socket and one attached client. Bindy checks the server process ID, pane ID and terminal device again before selecting. Custom sockets, remote sessions and nested multiplexers may lack a usable target.
+- tmux needs a standard Homebrew install and the default local socket. Bindy checks the server process ID, pane ID and terminal device, then verifies the selection. Custom sockets, remote sessions and nested multiplexers are unsupported.
 - Bindy uses local process names, terminal devices and working directories to match clients. It never reads terminal buffers or types into a shell.
 
 ### Optional VS Code extension

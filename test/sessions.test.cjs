@@ -216,6 +216,17 @@ test('pin and rename stay local to one session and preserve its route and last a
   assert.equal(sessions.snapshot()[0].id,a.sessionId);
 });
 
+test('only a live Claude request can put a reply deadline on a session',t=>{
+  const {event,row,sessions}=fixture(t);
+  const fields={provider:'claude',app:'Claude Code',expires:56000};
+  event('question',fields);
+  assert.equal(row().expires,undefined);
+  event('question',{...fields,ticket:'ticket'});
+  assert.equal(row().expires,56000);
+  sessions.observe({kind:'closed',ticket:'ticket',receipt:'expired'});
+  assert.equal(row().expires,undefined);
+});
+
 test('private mode blocks session names',t=>{
   const {sessions,event,row}=fixture(t,{privateMode:true});
   const a=event('watch');
@@ -260,6 +271,113 @@ test('only current live activity updates a running clock, without changing the r
 const thread=(changes={})=>({id,source:'cli',name:'Navigation',cwd:'/private/orbit',
   canAcceptDirectInput:true,status:{type:'idle'},updatedAt:1,...changes});
 const secondId=id.slice(0,-1)+'4';
+const claudeProcess=(fields={})=>({id,pid:42870,cwd:'/private/orbit',startedAt:500,
+  updatedAt:800,status:'idle',...fields});
+
+test('Claude discovery keeps process details private and only updates rows on changes',t=>{
+  const {sessions,changes,advance}=fixture(t);
+  const idle=claudeProcess(), busy=claudeProcess({id:secondId,pid:42871,status:'working',updatedAt:900});
+  sessions.discoverClaude([idle,busy]);
+  const [active,waiting]=sessions.snapshot();
+  assert.equal(changes(),1);
+  assert.equal(active.app,'Claude Code');
+  assert.equal(active.project,'orbit');
+  assert.equal(active.status,'working');
+  assert.equal(active.updatedAt,900);
+  assert.equal(active.startedAt,undefined);
+  assert.equal(waiting.status,'idle');
+  assert.equal(sessions.target(active.id).claudePid,busy.pid);
+  assert.equal(sessions.target(waiting.id).claudePid,idle.pid);
+  assert.equal(sessions.target(waiting.id).threadId,undefined);
+  assert.doesNotMatch(JSON.stringify(sessions.snapshot()),/private|0199a213|4287[01]|claudePid/);
+  assert.doesNotMatch(JSON.stringify(sessions.target(active.id)),/private|0199a213/);
+  advance(500);
+  sessions.discoverClaude([busy,idle]);
+  assert.equal(changes(),1);
+  sessions.discoverClaude(undefined);
+  assert.equal(sessions.snapshot().length,2);
+  assert.equal(sessions.snapshot()[0].health,'disconnected');
+  sessions.discoverClaude([{...idle,status:'unknown',updatedAt:undefined}]);
+  const [running]=sessions.snapshot();
+  assert.equal(sessions.snapshot().length,1);
+  assert.equal(running.status,'running');
+  assert.equal(running.id,waiting.id);
+  assert(!running.health);
+  assert(!sessions.latestAction());
+});
+
+test('Claude PID follows matching hooks and requests without replacing their state or terminal',t=>{
+  const {sessions,row,advance}=fixture(t);
+  const hook=normalize('claude',{hook_event_name:'UserPromptSubmit',session_id:id,cwd:'/private/orbit'},tab,990);
+  sessions.discover([thread()]);
+  sessions.discoverClaude([claudeProcess()]);
+  const discovered=sessions.snapshot().find(r=>r.app==='Claude Code');
+  sessions.observe(hook);
+  assert.equal(hook.sessionId,discovered.id);
+  assert.equal(sessions.snapshot().length,2);
+  const route=()=>sessions.target(discovered.id);
+  assert.equal(route().target,tab.ITERM_SESSION_ID);
+  assert.equal(route().claudePid,42870);
+  advance(100);
+  sessions.observe({...hook,kind:'question',time:1100,ticket:'pending',text:'Continue?'});
+  sessions.discoverClaude([claudeProcess({cwd:'/private/other'})]);
+  assert.equal(route().claudePid,undefined);
+  sessions.discoverClaude([claudeProcess({pid:42872})]);
+  assert.equal(route().claudePid,42872);
+  assert.equal(route().ticket,'pending');
+  assert.equal(route().target,tab.ITERM_SESSION_ID);
+  assert.equal(row().text,'Continue?');
+  assert.equal(sessions.latestAction(),discovered.id);
+  sessions.discoverClaude([]);
+  assert.equal(route().claudePid,undefined);
+  assert.equal(route().ticket,'pending');
+  sessions.observe({kind:'closed',ticket:'pending'});
+  assert.equal(row().status,'working');
+  sessions.observe({...hook,time:1100,kind:'done',text:'Done.'});
+  sessions.discoverClaude([claudeProcess()]);
+  assert.equal(row().status,'done');
+  assert.equal(row().text,'Done.');
+});
+
+test('Claude scans restore saved rows by identity and retain edits until the session exits',t=>{
+  const dir=temporary(t);
+  const {sessions,row}=fixture(t,{dir});
+  sessions.discoverClaude([claudeProcess()]);
+  const first=row().id;
+  assert(sessions.edit({id:first,label:'Main',pinned:true}).ok);
+  sessions.dispose();
+  const next=fixture(t,{dir});
+  next.sessions.discoverClaude([claudeProcess()]);
+  const saved=next.row();
+  assert(saved.pinned);
+  assert.equal(saved.label,'Main');
+  assert.equal(saved.status,'idle');
+  next.sessions.discoverClaude([]);
+  assert.equal(next.row().status,'saved');
+  assert(!next.sessions.target(saved.id));
+  next.sessions.discoverClaude([claudeProcess()]);
+  assert(next.sessions.edit({id:saved.id,label:'',pinned:false}).ok);
+  assert.equal(next.row().id,saved.id);
+  next.sessions.discoverClaude([]);
+  assert.deepEqual(next.sessions.snapshot(),[]);
+});
+
+test('Claude scans respect privacy, row limits and invalid registry entries',t=>{
+  for(const opts of [{privateMode:true},{alertsOnly:true}]){
+    const {sessions,changes}=fixture(t,opts);
+    sessions.discoverClaude([claudeProcess()]);
+    assert.equal(changes(),0);
+    assert.deepEqual(sessions.snapshot(),[]);
+  }
+  const {sessions,event}=fixture(t);
+  sessions.discoverClaude([null,claudeProcess({cwd:'relative'}),claudeProcess({pid:0}),claudeProcess({id:''})]);
+  assert.deepEqual(sessions.snapshot(),[]);
+  for(let i=0;i<64;i++) event('done',{},'observed-'+i);
+  const before=sessions.snapshot();
+  sessions.discoverClaude([claudeProcess()]);
+  assert.deepEqual(sessions.snapshot(),before);
+});
+
 test('discovery uses metadata only and publishes one snapshot of idle and active terminal chats',t=>{
   const {sessions,changes,advance}=fixture(t);
   advance(30000);
@@ -279,8 +397,11 @@ test('discovery uses metadata only and publishes one snapshot of idle and active
   assert.equal(sessions.target(running.id).threadId,secondId);
   assert.equal(sessions.target(running.id).target,undefined);
   assert.equal(sessions.target(running.id).turnId,undefined);
+  assert(sessions.sharesProject(sessions.target(ready.id)));
   assert(!sessions.latestAction());
   assert.doesNotMatch(JSON.stringify(sessions.snapshot()),/private|threadId|0199a213/);
+  sessions.discover([idle]);
+  assert(!sessions.sharesProject(sessions.target(ready.id)));
 });
 
 test('discovered rows merge into the matching hook and never replace a ticket, terminal, title or pin',t=>{

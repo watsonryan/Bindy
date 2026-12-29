@@ -16,9 +16,9 @@ function runner(result) {
     calls.push([path, args]);
     assert(!options.shell && options.timeout > 0);
     if (path === '/bin/ps') return done(null, [
-      '72 ?? Ss /opt/bin/codex', '73 ttys003 S+ /opt/bin/codex',
-      '74 ttys004 S+ /opt/bin/codex', '75 ttys005 S /opt/bin/codex',
-      '76 ttys006 S+ /opt/bin/notcodex'
+      '72 1 ?? Ss /opt/bin/codex', '73 1 ttys003 S+ /opt/bin/codex',
+      '74 1 ttys004 S+ /opt/bin/codex', '75 1 ttys005 S /opt/bin/codex',
+      '76 1 ttys006 S+ /opt/bin/notcodex'
     ].join('\n'));
     if (path === '/usr/sbin/lsof') {
       assert.equal(args[args.indexOf('-p')+1],'73,74');
@@ -107,7 +107,7 @@ test('passive Codex check passes only a single foreground device and the pane UU
     const calls=[];
     const exec=(file,args,options,done)=>{
       calls.push(file);
-      if (file==='/bin/ps') return done(null,'73 ttys003 S+ /bin/codex\n74 ttys004 S+ /bin/codex');
+      if (file==='/bin/ps') return done(null,'73 1 ttys003 S+ /bin/codex\n74 1 ttys004 S+ /bin/codex');
       done(null,listing);
     };
     assert.equal(await isFocused(route,exec),false);

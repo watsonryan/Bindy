@@ -1,7 +1,7 @@
 {
   "name": "bindy-desktop",
   "productName": "Bindy",
-  "version": "0.8.0-beta.1",
+  "version": "0.9.0-beta.1",
   "private": true,
   "description": "A desktop paperclip for Codex and Claude Code questions, approvals and Quick ask.",
   "main": "src/main.cjs",

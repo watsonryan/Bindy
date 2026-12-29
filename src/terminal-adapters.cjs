@@ -1,8 +1,10 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const {commands,projectClients} = require('./iterm.cjs');
-const {canTarget,terminals} = require('./terminal.cjs');
+const {commands,projectClients,reveal,scanClients} = require('./iterm.cjs');
+const {safeText}=require('./decisions.cjs');
+const {clean}=require('./events.cjs');
+const {canTarget,canLocate,canFindTmux,canFindClaude,terminals} = require('./terminal.cjs');
 const script = path.join(__dirname,'terminal-window.js');
 
 // Only installed executables in fixed locations. GUI launches often have
@@ -39,33 +41,95 @@ async function wezterm(event,client,show,run) {
   return windowAction(run,show,event.term);
 }
 
-async function tmux(event,client,show,run) {
-  const [,pid,pane]=event.target.split(':');
-  const cli=(...args)=>run(binary('tmux'),['-N','-L','default',...args]);
-  const fields='#{pid} #{pane_id} #{pane_tty} #{session_id} #{session_attached} #{window_active} #{pane_active} #{window_id} #{window_linked}';
-  async function locate() {
-    const parts=(await cli('display-message','-p','-t',pane,fields)).trim().split(' ');
-    if(parts[0]!==pid || parts[1]!==pane || parts[2]!==client.tty || !/^\$\d+$/.test(parts[3]) ||
-        !/^@\d+$/.test(parts[7])) return null;
-    return {session:parts[3],window:parts[7],linked:parts[8]==='1',attached:parts[4],active:parts[5]==='1' && parts[6]==='1'};
-  }
-  const match=await locate();
-  if(!match || match.attached==='0') return 'missing';
-  if(match.linked || match.attached!=='1') return 'ambiguous';
-  const device=(await cli('list-clients','-t',match.session,'-F','#{client_tty}')).trim();
-  if(!/^\/dev\/ttys\d+$/.test(device)) return 'ambiguous';
-  if(show) {
-    await cli('select-window','-t',match.session+':'+match.window,';','select-pane','-t',pane);
-    if(!(await locate())?.active) return 'offscreen';
-  } else if(!match.active) return false;
-  if(event.term==='tmux') return show?'selected':false;
-  return windowAction(run,show,event.term,device);
+// One read-only inventory per batch. These names are for display only:
+// never use them as targets or fetch terminal text or pane titles.
+async function tmuxLabels(targets,exec) {
+  const labels=new Map();
+  const routes=[...targets].slice(0,64).filter(([,e])=>e && /^[a-f0-9]{16}$/.test(e.projectId) &&
+    (canTarget(e) || canFindTmux(e) || canFindClaude(e)));
+  if (!routes.length) return labels;
+  const run=commands(exec,AbortSignal.timeout(1800));
+  const fields='#{pid}\t#{pane_id}\t#{pane_tty}\t#{window_linked}\t#{window_index}\t#{pane_index}\t#{session_name}\t#{window_name}';
+  try {
+    const output=await run(binary('tmux'),['-N','-L','default','list-panes','-a','-F',fields]);
+    const lines=output.replace(/\n$/,'').split('\n');
+    if (!output || lines.length>512) return labels;
+    const panes=new Map();
+    for (const line of lines) {
+      const [pid,pane,tty,linked,index,number,session,name,...rest]=line.split('\t');
+      if (rest.length || name===undefined) return labels;
+      if (!/^[1-9]\d{0,7}$/.test(pid) || !/^%\d{1,10}$/.test(pane) || !/^\/dev\/ttys\d+$/.test(tty) ||
+          !/^\d{1,10}$/.test(index) || !/^\d{1,10}$/.test(number) || linked!=='0' ||
+          !safeText(session,256) || !safeText(name,256) || !session.trim() || !name.trim()) continue;
+      const label='tmux · '+clean(session,32)+' / '+index+':'+clean(name,48)+' / pane '+number;
+      panes.set(tty,panes.has(tty)?null:{pid,pane,label});
+    }
+    if (!panes.size) return labels;
+    const clients=await scanClients(run);
+    for (const [id,event] of routes) {
+      const candidates=clients.filter(c=>c.provider===event.provider && c.projectId===event.projectId &&
+        (!event.claudePid || c.pid===event.claudePid));
+      if(candidates.length!==1) continue;
+      const client=candidates[0], row=panes.get(client.tty);
+      if(!row || row.pid!==client.tmuxPid) continue;
+      if(event.provider==='claude' && !event.claudePid && event.target!=='tmux:'+row.pid+':'+row.pane) continue;
+      labels.set(id,row.label);
+    }
+  } catch { /* Closed or unavailable servers leave the ordinary label in place. */ }
+  return labels;
 }
 
-async function route(event,exec,show) {
-  if(!canTarget(event) || !['codex','claude'].includes(event.provider) ||
+async function tmux(event,client,show,run,sharesProject) {
+  const explicit=event.target?.startsWith('tmux:');
+  const [,server,hint]=explicit ? event.target.split(':') : [];
+  if(server && client.tmuxPid && server!==client.tmuxPid) {
+    if(!show || event.provider!=='codex' || !event.threadId || !sharesProject) return 'missing';
+  }
+  const pid=client.tmuxPid || server;
+  if(!pid) return 'missing';
+  const cli=(...args)=>run(binary('tmux'),['-N','-L','default',...args]);
+  const fields='#{pid} #{pane_id} #{pane_tty} #{session_id} #{session_attached} #{window_active} #{pane_active} #{window_id} #{window_linked}';
+  // The shared Codex server can inherit a different pane's environment.
+  // On a click the live foreground tty identifies the pane on this server.
+  const lookup=show && (event.provider==='codex' || !explicit) && client.tmuxPid;
+  const output=lookup ? await cli('list-panes','-a','-F',fields) :
+    await cli('display-message','-p','-t',hint,fields);
+  const matches=output.trim().split('\n').map(line=>line.split(' '))
+    .filter(parts=>parts[0]===pid && parts[2]===client.tty && (lookup || parts[1]===hint));
+  if(!matches.length) return 'missing';
+  if(matches.length!==1) return 'ambiguous';
+  const [,pane,,session,attached,windowActive,paneActive,win,linked]=matches[0];
+  if(lookup && event.provider==='codex' && (server!==pid || hint!==pane) && sharesProject?.(event))
+    return 'ambiguous';
+  if(!/^%\d+$/.test(pane) || !/^\$\d+$/.test(session) || !/^@\d+$/.test(win)) return 'missing';
+  if(linked!=='0' || !['0','1'].includes(attached)) return 'ambiguous';
+  const detached=attached==='0';
+  if(!show && (detached || windowActive!=='1' || paneActive!=='1')) return false;
+
+  // Only borrow a client from another session when it is the sole client
+  // on the server. Never redirect a control-mode or read-only client.
+  const clients=(await cli('list-clients',...detached?[]:['-t',session],
+    '-F','#{client_tty} #{client_pid} #{client_control_mode} #{client_readonly}')).trim();
+  if(!clients) return detached?'detached':'missing';
+  const match=clients.match(/^(\/dev\/ttys\d+) (\d+) 0 0$/);
+  if(!match) return 'ambiguous';
+  const [,device,clientPid]=match;
+  if(show) {
+    if(detached) await cli('switch-client','-c',device,'-t',session+':'+win+'.'+pane);
+    else await cli('select-window','-t',session+':'+win,';','select-pane','-t',pane);
+    const selected=(await cli('display-message','-p','-t',pane,fields)).trim();
+    if(selected!==[pid,pane,client.tty,session,1,1,1,win,0].join(' ')) return 'offscreen';
+  }
+  const host=client.terminalHost(clientPid) || (explicit && event.term!=='tmux' ? event.term : '');
+  if(!host) return show?'selected':false;
+  return windowAction(run,show,host,device);
+}
+
+async function route(event,exec,show,sharesProject) {
+  const findClaude=show && canFindClaude(event);
+  if(!(canTarget(event) || findClaude || (show && canFindTmux(event))) || !['codex','claude'].includes(event.provider) ||
       !/^[0-9a-f]{16}$/.test(event.projectId)) return false;
-  if(!show && (event.term==='vscode' || event.term==='tmux')) return false;
+  if(!show && event.term==='vscode') return false;
   const signal=show?undefined:AbortSignal.timeout(600);
   const invoke=commands(exec,signal);
   const run=async(...args)=>{
@@ -74,10 +138,21 @@ async function route(event,exec,show) {
     return output;
   };
   try {
-    const clients=await projectClients(event.projectId,run,event.provider);
+    const iterm=show && canLocate(event);
+    const pid=show && event.provider==='claude' ? event.claudePid : undefined;
+    const clients=await projectClients(event.projectId,run,event.provider,pid).catch(error=>{
+      if(iterm) return [];
+      throw error;
+    });
+    const inTmux=show && (event.provider==='codex' || findClaude) && clients.some(c=>c.tmuxPid);
+    if(iterm && !inTmux) return await reveal(event,run,clients.map(c=>c.tty));
     if(clients.length!==1) return clients.length?'ambiguous':'missing';
     const client=clients[0];
-    if(event.target.startsWith('tmux:')) return await tmux(event,client,show,run);
+    if(inTmux || canFindTmux(event) || event.target?.startsWith('tmux:')) return await tmux(event,client,show,run,sharesProject);
+    if(findClaude) {
+      const host=client.terminalHost(String(pid));
+      return host ? await windowAction(run,true,host,client.tty) : 'missing';
+    }
     if(event.term==='WezTerm') return await wezterm(event,client,show,run);
     if(event.term==='vscode') {
       const result=await require('./vscode.cjs').select(event.target,client.tty);
@@ -88,4 +163,4 @@ async function route(event,exec,show) {
     return await windowAction(run,show,event.term,client.tty,event.term==='ghostty' && show ? client.cwd : '');
   } catch { return false; }
 }
-module.exports = {route};
+module.exports = {route,tmuxLabels};

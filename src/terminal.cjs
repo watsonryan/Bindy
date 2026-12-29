@@ -37,13 +37,56 @@ function canLocate(event) {
     event.provider === 'codex' && typeof event.projectId === 'string' && /^[a-f0-9]{16}$/.test(event.projectId);
 }
 
-function terminalLabel(event) {
+// A recovered Codex thread has no hook environment. Offer a lookup only
+// on a click, and never use it as evidence for silencing a notification.
+function canFindTmux(event) {
+  return event?.term==='' && !event.target && event.provider==='codex' && !!event.threadId &&
+    /^[a-f0-9]{16}$/.test(event.projectId);
+}
+
+// This PID comes from local discovery only. It cannot authorize passive
+// focus checks or be supplied by a hook through the notification pipe.
+function canFindClaude(event) {
+  return event?.term==='' && !event.target && event.provider==='claude' &&
+    Number.isSafeInteger(event.claudePid) && event.claudePid>0 &&
+    typeof event.projectId==='string' && /^[a-f0-9]{16}$/.test(event.projectId);
+}
+
+function terminalLabel(event,sharesProject) {
   const term = event?.term;
+  if (canFindClaude(event)) return 'Terminal';
+  if (canFindTmux(event) && process.platform==='darwin' && !sharesProject?.(event) &&
+      require('node:fs').existsSync('/tmp/tmux-'+process.getuid()+'/default')) return 'tmux pane';
   if (!has(term)) return '';
   if (!canTarget(event)) return term==='tmux' ? '' : terminals[term][0];
   if (tmuxTarget.test(event.target)) return 'tmux pane';
   return terminals[term][0] + (term==='vscode' ? ' terminal' :
     term==='Apple_Terminal' || term==='iTerm.app' ? ' tab' : ' pane');
+}
+
+async function readTmuxLabels(targets,{platform=process.platform,exec=execFile}={}) {
+  if(platform!=='darwin' || !targets.size || (exec===execFile &&
+      !require('node:fs').existsSync('/tmp/tmux-'+process.getuid()+'/default'))) return new Map();
+  return require('./terminal-adapters.cjs').tmuxLabels(targets,exec);
+}
+
+// Bind the click to the same Claude session even if another client is
+// running in the same folder or the original process has been resumed.
+async function refreshClaude(event,discover) {
+  const {normalize}=require('./events.cjs');
+  const rows=await discover();
+  let sibling=false;
+  for(const {id,cwd,pid} of rows || []) {
+    const hint=normalize('claude',{hook_event_name:'UserPromptSubmit',session_id:id,cwd},{});
+    if(hint.key!==event.key) {
+      if(hint.projectId===event.projectId) sibling=true;
+      continue;
+    }
+    if(hint.projectId!==event.projectId || !Number.isSafeInteger(pid) || pid<=0) return null;
+    if(event.term==='vscode' || event.term==='WezTerm') return {...event,claudePid:pid};
+    return {...event,term:'',target:undefined,claudePid:pid};
+  }
+  return event.claudePid || sibling ? null : event;
 }
 
 // Preserve only validated route data for internally reconstructed events.
@@ -107,14 +150,19 @@ function run() {
 // Only the resident process invokes this on the user's explicit Show action.
 // Codex can inherit stale IDs from the shared server. Use iTerm's scripting
 // interface for these clicks. Keep the URL available without Automation access.
-async function showTerminal(event, { platform = process.platform, exec = execFile } = {}) {
+async function showTerminal(event, { platform = process.platform, exec = execFile, discoverClaude, sharesProject } = {}) {
+  if (platform !== 'darwin') return false;
+  if (event?.provider==='claude' && /^[a-f0-9]{10}$/.test(event.key) &&
+      /^[a-f0-9]{16}$/.test(event.projectId) && (canTarget(event) || canFindClaude(event))) {
+    try { event=await refreshClaude(event,discoverClaude || require('./claude-sessions.cjs').discoverClaude); }
+    catch { return 'missing'; }
+    if (!event) return 'missing';
+  }
   const term = event?.term;
-  if (platform !== 'darwin' || typeof term !== 'string' || !Object.hasOwn(terminals, term)) return false;
-  if (canLocate(event))
-    return require('./iterm.cjs').reveal(event, exec);
-  if (canTarget(event) && !(term==='iTerm.app' && session.test(event.target)))
-    return require('./terminal-adapters.cjs').route(event,exec,true);
-  if (!terminals[term][1]) return false;
+  if (canFindClaude(event) || canFindTmux(event) || canLocate(event) ||
+      (canTarget(event) && !(term==='iTerm.app' && session.test(event.target))))
+    return require('./terminal-adapters.cjs').route(event,exec,true,sharesProject);
+  if (!has(term) || !terminals[term][1]) return false;
   const args = ['-b', terminals[term][1]];
   const open = argv => new Promise(resolve => {
     exec('/usr/bin/open', argv, { timeout:4000 }, error => resolve(!error));
@@ -128,4 +176,4 @@ async function showTerminal(event, { platform = process.platform, exec = execFil
   });
 }
 
-module.exports = { terminals, origin, routeEnv, canTarget, canLocate, terminalLabel, isTerminalFocused, showTerminal };
+module.exports = { terminals, origin, routeEnv, canTarget, canLocate, canFindTmux, canFindClaude, terminalLabel, readTmuxLabels, isTerminalFocused, showTerminal };

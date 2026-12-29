@@ -34,6 +34,7 @@ function inspect(dir, env) {
   assert(fonts.includes('KaTeX_Main-Regular.woff2'));
   for (const file of ['src/main.cjs','src/preload.cjs','src/dashboard.cjs','src/dashboard-preload.cjs',
     'src/quick-history.cjs','src/test-question.cjs','src/codex-client.cjs','src/live.cjs','src/notifications.cjs',
+    'src/claude-sessions.cjs','src/claude-actions.cjs','src/claude.cjs','src/terminal.cjs','src/terminal-adapters.cjs','ui/questions.js',
     'src/compose.cjs','src/attachments.cjs','ui/composer.js','ui/dashboard.html','ui/dashboard.js','ui/dashboard.css',
     'src/draft-store.cjs','src/session-prefs.cjs','src/sessions.cjs','src/runner.cjs','src/workspace.cjs',
     'src/conversation.cjs','src/capture.cjs','src/return-focus.cjs','src/updates.cjs','src/display.cjs',

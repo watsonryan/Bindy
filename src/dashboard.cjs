@@ -2,61 +2,120 @@
 const {BrowserWindow,ipcMain,dialog,screen,shell}=require('electron');
 const path=require('node:path');
 const {pathToFileURL}=require('node:url');
-const {terminalLabel,showTerminal}=require('./terminal.cjs');
+const {terminalLabel,showTerminal,readTmuxLabels:defaultLabels}=require('./terminal.cjs');
+const {agentName}=require('./events.cjs');
 const {followPointer}=require('./display.cjs');
 const {createAttachments}=require('./attachments.cjs');
 const {createComposer,threadIdentity}=require('./compose.cjs');
+const {provider:chatProvider}=require('./codex-client.cjs');
 
-function createDashboard({sessions,appearance,onReview,onSetup,openCodex,onDiscover,dir,vault,reveal=showTerminal,platform=process.platform}) {
+function createDashboard({sessions,appearance,onReview,onSetup,openCodex,onDiscover,discoverClaude,dir,vault,
+  reveal=showTerminal,readTmuxLabels=defaultLabels,platform=process.platform}) {
   const file=path.join(__dirname,'../ui/dashboard.html');
   const saved=openCodex && dir && sessions.canRename!==false
     ? require('./draft-store.cjs').createDraftStore({dir,vault:vault||require('electron').safeStorage,platform}) : null;
-  let panel,info='',ready=false,pending,pendingConversation,draft,lastIdentity;
-  const label=id=>platform==='darwin' && terminalLabel(sessions.target(id)) || '';
+  let panel,info='',ready=false,pending,pendingConversation,draft,lastIdentity,scan;
+  const canDiscover=!!(openCodex && onDiscover || discoverClaude);
+  const label=target=>platform==='darwin' && terminalLabel(target,sessions.sharesProject) || '';
+  let focusOnOpen,labels=new Map(),labelKey,labelTask,nextBatch;
+  // Coalesce provider updates into one local lookup. Discard superseded
+  // results and keep raw routes, process IDs and paths out of the renderer.
+  function queueLabels(routes) {
+    if (!panel || !canDiscover || platform!=='darwin' || sessions.canRename===false) return;
+    const targets=new Map([...routes].filter(([,t])=>t && !sessions.sharesProject?.(t)));
+    const key=JSON.stringify([...targets].map(([id,t])=>
+      [id,t.term,t.target,t.provider,t.projectId,t.claudePid,t.threadId]).sort());
+    if (key===labelKey) return;
+    if (labelKey) labels.clear();
+    labelKey=key;
+    nextBatch=targets;
+    if (labelTask) return;
+    const current=panel;
+    labelTask=setTimeout(async()=>{
+      while (current===panel && nextBatch) {
+        const batch=nextBatch;
+        nextBatch=null;
+        let names;
+        try {names=await readTmuxLabels(batch);} catch {}
+        if (current===panel && !nextBatch && (names?.size || labels.size)) {
+          labels=names || new Map();
+          refresh();
+        }
+      }
+      if (current===panel) labelTask=null;
+    },100);
+  }
   function data() {
-    return {appearance:appearance.get(),info,canCompose:!!openCodex,canDiscover:!!(openCodex && onDiscover),privateMode:sessions.canRename===false,
-      keepText:!!saved,savedCount:saved?.size||0,rows:sessions.snapshot().map(row=>{
-        const target=sessions.target(row.id);
-        const canChat=!!openCodex && target?.provider==='codex' && !!target.threadId;
+    const rows=sessions.snapshot(), targets=new Map(rows.map(({id})=>[id,sessions.target(id)]));
+    queueLabels(targets);
+    return {appearance:appearance.get(),info,canCompose:!!openCodex,composeApp:agentName(chatProvider),
+      canDiscover,privateMode:sessions.canRename===false,keepText:!!saved,savedCount:saved?.size||0,
+      rows:rows.map(row=>{
+        const target=targets.get(row.id);
+        const canChat=!!openCodex && target?.provider===chatProvider && !!target.threadId;
         const composable=canChat && !['approval','question'].includes(row.status);
         const identity=canChat?threadIdentity(target.threadId):'';
-        return {...row,terminal:label(row.id),canChat,composable,identity,
+        return {...row,terminal:label(target),tmuxLabel:labels.get(row.id) || '',canChat,composable,identity,
           hasDraft:!!(draft?.attachments.hasDraft(identity) || (canChat && saved?.has(draft?.client.draftKey(row.id)))),
           ref:canChat?target.threadId.slice(-8):''};
       })};
   }
-  function refresh() {
-    if (panel && !panel.isDestroyed()) panel.webContents.send('sessions-changed',data());
+  function refresh(focusSearch=false) {
+    if (panel && !panel.isDestroyed()) panel.webContents.send('sessions-changed',{...data(),focusSearch:focusSearch===true});
   }
   async function jump(id) {
-    if (!label(id)) return 'There’s no terminal link for this session. Open the original terminal to continue.';
+    const target=sessions.target(id);
+    if (!label(target)) return 'There’s no terminal link for this session. Open the original terminal to continue.';
+    async function lookupClaude() {
+      if (!discoverClaude) return;
+      const entries=await discoverClaude();
+      sessions.discoverClaude(entries);
+      return entries;
+    }
     let result;
-    try {result=await reveal(sessions.target(id));} catch {}
+    try {result=await reveal(target,{sharesProject:sessions.sharesProject,discoverClaude:lookupClaude});} catch {}
+    labelKey=null;
+    refresh();
     if (result===true) return '';
     return ({
       ambiguous:'More than one pane matches. Choose the original pane in your terminal.',
       denied:'Allow terminal control in System Settings → Privacy & Security → Automation.',
       missing:'That terminal pane could not be found. It may have closed.',
+      detached:'Attach a terminal to the tmux session, then try again.',
       offscreen:'The selected pane is on another Space. Check Mission Control.',
       selected:'Pane selected. Bring its terminal window forward.'
     })[result] || 'Couldn’t bring that terminal forward. Check the original window.';
   }
   async function discover() {
-    const current=draft;
-    if (!onDiscover || !current) return false;
-    if (!current.scan) current.scan=current.client.discover().then(threads=>{
-      if (current!==draft) return false;
-      onDiscover(threads);
-      return Array.isArray(threads);
-    }).finally(()=>{current.scan=null;});
-    return current.scan;
+    const current=panel;
+    if (!canDiscover || !current) return false;
+    if (scan) return scan;
+    // Publish each provider independently. A slow or unavailable server
+    // must not hide local terminals or clear another provider's rows.
+    async function update(read,publish) {
+      let entries;
+      try { entries=await read(); } catch {}
+      if (panel!==current || current.isDestroyed()) return false;
+      publish(entries);
+      return Array.isArray(entries);
+    }
+    const tasks=[];
+    if (draft && onDiscover) tasks.push(update(draft.client.discover,onDiscover));
+    if (discoverClaude) tasks.push(update(discoverClaude,sessions.discoverClaude));
+    scan=Promise.all(tasks).then(results=>results.every(Boolean)).finally(()=>{
+      if (panel===current) {
+        scan=labelKey=null;
+        refresh();
+      }
+    });
+    return scan;
   }
   function open(message='',scan=true) {
     info=message;
     if (panel && !panel.isDestroyed()) {
       if (panel.isMinimized()) panel.restore();
       followPointer(panel,screen);
-      refresh();
+      refresh(scan);
       panel.show();
       panel.focus();
       if (scan) void discover();
@@ -71,6 +130,7 @@ function createDashboard({sessions,appearance,onReview,onSetup,openCodex,onDisco
         contextIsolation:true,nodeIntegration:false,spellcheck:false,partition:'bindy-sessions'}
     });
     ready=false;
+    focusOnOpen=scan;
     followPointer(next,screen);
     if (openCodex) {
       const attachments=createAttachments();
@@ -78,15 +138,14 @@ function createDashboard({sessions,appearance,onReview,onSetup,openCodex,onDisco
         onDelta:payload=>{
           if (next===panel && !next.isDestroyed()) next.webContents.send('conversation-delta',payload);
         }})};
-      // Refresh only while a person is looking at the dashboard. Never
-      // poll a dormant menu-bar app or open an extra connection per row.
-      if (onDiscover) {
-        const probe=setInterval(()=>{
-          if (next===panel && next.isVisible() && !next.isMinimized()) void discover();
-        },30000);
-        probe.unref();
-        next.once('closed',()=>clearInterval(probe));
-      }
+    }
+    // Refresh only while a person is looking at the dashboard.
+    if (canDiscover) {
+      const probe=setInterval(()=>{
+        if (next===panel && next.isVisible() && !next.isMinimized()) void discover();
+      },30000);
+      probe.unref();
+      next.once('closed',()=>clearInterval(probe));
     }
     next.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     next.webContents.on('will-navigate',e=>e.preventDefault());
@@ -98,7 +157,10 @@ function createDashboard({sessions,appearance,onReview,onSetup,openCodex,onDisco
       if (panel!==next) return;
       draft?.client.dispose();
       draft?.attachments.dispose();
-      draft=pending=pendingConversation=panel=null;
+      clearTimeout(labelTask);
+      labels.clear();
+      labelTask=labelKey=nextBatch=null;
+      scan=draft=pending=pendingConversation=panel=null;
     });
     next.loadFile(file);
     if (scan) void discover();
@@ -145,7 +207,7 @@ function createDashboard({sessions,appearance,onReview,onSetup,openCodex,onDisco
       const composeRequest=pending,conversationRequest=pendingConversation;
       pending=pendingConversation=null;
       ready=true;
-      return {...data(),composeRequest,conversationRequest};
+      return {...data(),composeRequest,conversationRequest,focusSearch:focusOnOpen};
     },
     edit:request=>sessions.edit(request),
     refresh:discover,
@@ -236,7 +298,7 @@ function createDashboard({sessions,appearance,onReview,onSetup,openCodex,onDisco
       }),
       markup:({id,png})=>edit(({attachments})=>({files:attachments.replaceImage(id,png)})),
       pick:()=>edit(async current=>{
-        const result=await dialog.showOpenDialog(panel,{title:'Attach to Codex session',
+        const result=await dialog.showOpenDialog(panel,{title:'Attach to session',
           properties:['openFile','multiSelections','noResolveAliases']});
         if (current!==draft || result.canceled) return {canceled:true};
         return {files:await current.attachments.add(result.filePaths.map(path=>({path})))};

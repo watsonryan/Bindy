@@ -12,7 +12,7 @@ const { shortcuts } = require('./shortcut.cjs');
 const { controls } = require('./controls.cjs');
 const { listen, stateDir, privateDir } = require('./pipe.cjs');
 const { terminalLabel, isTerminalFocused, canLocate, showTerminal } = require('./terminal.cjs');
-const { providerStatus } = require('./status.cjs');
+const { providerStatus, replyStatus } = require('./status.cjs');
 const { inspectHooks } = require('../bin/setup.cjs');
 const { createClaude } = require('./claude.cjs');
 const { createLive } = require('./live.cjs');
@@ -41,14 +41,18 @@ const alertsOnly = privateMode || process.env.BINDY_ALERTS_ONLY === '1';
 const notifications = createNotifications({dir:stateDir(),privateMode,onChange(){
   control?.notificationsChanged?.();
   updateActivity();
-  if (live && win && !win.isDestroyed()) win.webContents.send('muted-projects',mutedProjects());
+  if (live && win && !win.isDestroyed()) win.webContents.send('muted-projects',mutedProjects(),mutedSessions());
 }});
 function mutedProjects() { return notifications.snapshot().muted.map(p=>p.id); }
+function mutedSessions() {
+  return sessions.snapshot().filter(row=>notifications.sessionMuted(sessions.target(row.id))).map(row=>row.id);
+}
 let connection = {state:'offline',detail:'Not listening for alerts.'};
-let codexReview = false, lastState, recoveryEnabled=false;
+let codexReview = false, lastState, recoveryEnabled=false, codexConfig, claudeConfig;
 const checkedHooks=new Set();
 function onCodexStatus(status,rescan=false) {
   if (closing) return;
+  codexConfig=status;
   codexReview = status.configured==='partial' || (status.configured==='installed' && status.trust!=='trusted');
   if (lastState) onState(lastState);
   const allowed=!!closePipe && !alertsOnly && !legacy && status.configured==='installed' && status.trust==='trusted';
@@ -58,8 +62,11 @@ function onCodexStatus(status,rescan=false) {
 }
 function onState({active,detail}) {
   lastState={active,detail};
+  const providers=replyStatus({online:!!closePipe,alertsOnly,codex:codexConfig,claude:claudeConfig,
+    active,claudeReady:claude.listening});
   connection = {
-    state:!closePipe ? 'offline' : active ? 'interactive' : 'alerts',
+    providers,
+    state:!closePipe ? 'offline' : providers.some(p=>p.state==='interactive') ? 'interactive' : 'alerts',
     needsReview:codexReview,
     detail:!closePipe ? 'Not listening for alerts.' : codexReview ? 'Open Setup to see which Codex alerts need your permission.' : detail
   };
@@ -75,7 +82,7 @@ function activity() {
   const {dnd,until,muted}=notifications.snapshot();
   const paused=dnd || until>Date.now();
   const working=paused || privateMode ? [] : sessions.snapshot()
-    .filter(row=>row.status==='working' && row.startedAt!=null &&
+    .filter(row=>row.status==='working' && row.startedAt!=null && !notifications.sessionMuted(sessions.target(row.id)) &&
       !muted.some(m=>m.id===sessions.target(row.id)?.projectId))
     .map(row=>row.startedAt);
   return {paused,working};
@@ -96,7 +103,8 @@ function sessionsWindow() {
     sessions,appearance,dir:stateDir(),
     openCodex:alertsOnly || legacy ? null : openCodex,
     onDiscover:alertsOnly || legacy ? null : sessions.discover,
-    onReview:id=>requestView('open-alerts',id),
+    discoverClaude:alertsOnly || legacy ? null : require('./claude-sessions.cjs').discoverClaude,
+    onReview:id=>requestView('open-alerts',{id,ticket:sessions.target(id)?.ticket}),
     onSetup:()=>control?.openSettings('welcome')
   });
 }
@@ -128,17 +136,22 @@ const routeAlert = createFocusGate({probe:isTerminalFocused,deliver});
 const allowApproval = require('./events.cjs').createApprovalFilter();
 const bridge = createLive({ openCodex, emit:receive, onState, onSession:sessions.observe,
   onActivity:sessions.observe, onDelta:data=>dashboard?.delta(data) });
-const claude = createClaude({ emit:receive, onObserved:event=>control?.observed(event) });
-let reviewingClaude = false;
+const claude = createClaude({ emit:receive, onObserved:event=>control?.observed(event),
+  onUnavailable:()=>{if (!closing && lastState) onState(lastState);} });
+let openingClaude;
 async function refreshClaude() {
-  if (alertsOnly || legacy || !closePipe) return false;
-  let config;
-  try { config = inspectHooks('claude'); } catch {}
-  if (!config?.interactive || config.disabled || config.configured !== 'installed') {
-    if (reviewingClaude) claude.close();
-    reviewingClaude = false;
-  } else if (!reviewingClaude) reviewingClaude = await claude.listen();
-  return reviewingClaude;
+  if (legacy || closing) return false;
+  if (openingClaude) await openingClaude;
+  try { claudeConfig = inspectHooks('claude'); } catch { claudeConfig={configured:'unknown'}; }
+  if (alertsOnly || !closePipe || !claudeConfig.interactive || claudeConfig.disabled || claudeConfig.configured!=='installed') {
+    if (claude.listening) claude.close();
+  } else if (!claude.listening) {
+    openingClaude=claude.listen();
+    await openingClaude;
+    openingClaude=null;
+  }
+  if (!closing && lastState) onState(lastState);
+  return claude.listening;
 }
 function routeHook(event) {
   // A newly trusted hook can arrive before Settings is reopened. Recheck at
@@ -184,18 +197,18 @@ async function share(kind) {
     if (!closing) sessionsWindow().open('Couldn’t capture that selection. Paste it into Send to session.');
   } finally { capturing=false; }
 }
-function requestView(view,id) {
+function requestView(view,request) {
   if (legacy || closing) return;
   if (view!=='open-review') restoreFocus=null;
   cancelRelease();
   if (!live) {
-    requestedView = {view,id};
+    requestedView = {view,request};
     ensureWindow();
     return;
   }
   if (!readerAnchor) followPointer(win,screen);
   if (view==='open-alerts') win.show();
-  win.webContents.send(view,id);
+  win.webContents.send(view,request);
 }
 function quickAsk() { requestView('open-ask'); }
 function focusQuickAsk() {
@@ -244,8 +257,19 @@ function deliver(event,focused) {
 }
 function showNotice(event) {
   if (!win || win.isDestroyed()) return notifications.outcome(event.noticeId,'failed');
-  const terminal = mac && terminalLabel(event);
   const { target, ...notice } = event;
+  const route={term:event.term,target,provider:event.provider,projectId:event.projectId,threadId:event.threadId};
+  if (event.sessionId && !privateMode) {
+    notice.sessionMuted=notifications.sessionMuted(event);
+    const row=sessions.snapshot().find(r=>r.id===event.sessionId);
+    if (row?.label) notice.label=row.label;
+  }
+  if (mac && event.provider==='claude' && event.projectId) {
+    if (!alertsOnly) route.key=event.key;
+    const session=sessions.target(event.sessionId);
+    if (session && session.key===event.key && session.projectId===event.projectId) route.claudePid=session.claudePid;
+  }
+  const terminal = mac && terminalLabel(route,sessions.sharesProject);
   if (!event.ticket && !event.action && !event.receipt && event.kind!=='closed') {
     notice.passiveId=randomUUID();
     passiveCards.set(notice.passiveId,event);
@@ -255,7 +279,7 @@ function showNotice(event) {
     notice.terminal = terminal;
     notice.route = randomUUID();
     if (canLocate(event)) notice.findTab = true;
-    routes.set(notice.route,{term:event.term,target,provider:event.provider,projectId:event.projectId});
+    routes.set(notice.route,route);
     if (routes.size > 64) routes.delete(routes.keys().next().value);
   }
   try { win.webContents.send('notice', notice); }
@@ -392,6 +416,7 @@ function getQuickHistory() {
 message('info', () => {
   const detail = { repo, failure, sleepingChat, legacy, canCompose:!alertsOnly && !legacy, connection, activity:activity(), muted:mutedProjects(), appearance:appearance.get(), modelPreferences:models.selected(), registered:!!keys?.registered, shortcut:keys?.shortcut || '', startupError, mac, custom: custom && path.isAbsolute(custom) ? path.basename(custom) : null };
   failure = null;
+  detail.mutedSessions=mutedSessions();
   if (sleepingChat) detail.refs=quickFiles?.refs();
   detail.quickHistory=getQuickHistory()?.handle('status') ?? {disabled:true};
   return detail;
@@ -407,7 +432,7 @@ message('ready', () => {
   if (requestedView) {
     const view = requestedView;
     requestedView = null;
-    requestView(view.view,view.id);
+    requestView(view.view,view.request);
   }
 });
 message('respond', (ticket,input) => {
@@ -440,6 +465,15 @@ message('dismiss-notice',(id,time,reminder)=>{
   sessions.dismiss(id,time);
 });
 message('settings', section => control?.openSettings(section));
+message('mute-session', (id,enabled) => {
+  const row=sessions.snapshot().find(r=>r.id===id);
+  const route=row && sessions.target(id);
+  if (!route || privateMode) return {error:'Session unavailable.'};
+  try {
+    notifications.setSessionMuted({...route,project:row.project},enabled);
+    return {muted:mutedSessions()};
+  } catch (err) { return {error:err.message}; }
+});
 message('mute-project', (projectId,enable) => {
   if (typeof enable !== 'boolean' || privateMode) return {error:'Project muting unavailable.'};
   try {
@@ -453,8 +487,9 @@ message('terminal', (term, route, linkOnly) => {
   if (!mac || typeof term!=='string') return false;
   const saved = routes.get(route);
   if (!saved || saved.term !== term) return 'expired';
+  if (!term && saved.provider==='codex' && sessions.sharesProject(saved)) return 'ambiguous';
   if (linkOnly === true && canLocate(saved)) return showTerminal({term,target:saved.target});
-  return showTerminal(saved);
+  return showTerminal(saved,{sharesProject:sessions.sharesProject});
 });
 message('folder', async () => {
   busy();
@@ -673,6 +708,7 @@ app.whenReady().then(() => {
     }
     powerMonitor.on('resume',()=>{
       control?.notificationsChanged?.();
+      void refreshClaude();
       void recoverCodex();
     });
     // Do not leave the clip on a disconnected monitor.

@@ -9,18 +9,24 @@ button:disabled {cursor:wait;opacity:.6}
 header {background:var(--paper);padding:20px 22px 15px;border-bottom:1px solid var(--line)}
 .heading,nav,footer,.top,.meta,.controls {display:flex;align-items:center;gap:8px}
 h1 {font-size:22px;letter-spacing:-.7px;margin:0}
+#sessionApps {font-size:12px;color:var(--muted);white-space:nowrap}
 .heading>svg {width:40px;color:var(--frames)}
 input {margin-left:auto;background:var(--input);width:42%;font-size:13px;padding:8px 12px;border:1px solid var(--line)}
 nav {margin-top:16px;gap:4px;flex-wrap:wrap}
 nav button {color:var(--muted)}
 nav button[aria-pressed=true],button.primary {background:var(--action);color:white}
 button.primary:hover {filter:brightness(1.1)}
+#switchHelp {display:flex;gap:5px 16px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:12px}
+#switchHelp kbd {font:inherit;font-weight:600;padding:0 4px;border:1px solid var(--line);border-radius:4px;background:var(--card)}
+#switchSelection {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #info {color:var(--gold);margin:12px 0 0}
 main {overflow:auto;flex:1}
-article {padding:10px 22px 12px;display:flex;flex-direction:column;align-items:stretch;gap:8px;border-bottom:1px solid var(--line)}
+article {padding:10px 22px 12px;display:flex;flex-direction:column;align-items:stretch;gap:8px;border-bottom:1px solid var(--line);scroll-margin-top:32px}
 .groupTitle {position:sticky;top:0;z-index:1;margin:0;padding:7px 22px;font-size:11px;font-weight:720;
   letter-spacing:1.05px;text-transform:uppercase;color:var(--muted);background:var(--paper);border-bottom:1px solid var(--line)}
 article.waiting {background:color-mix(in srgb,var(--gold-bg) 22%,var(--card))}
+article[aria-current=true] {box-shadow:inset 4px 0 var(--accent);background:var(--selected)}
+article[aria-current=true]:focus {outline:none}
 .details {min-width:0;flex:1}
 .meta {flex-wrap:wrap;gap:6px 10px}
 .top strong {min-width:0}
@@ -141,6 +147,10 @@ footer {flex-wrap:wrap}
   color:var(--accent);display:grid;place-content:center;font-size:18px;font-weight:650;pointer-events:none}
 @media(max-width:530px){
   header {padding-inline:16px}
+  .heading {flex-wrap:wrap}
+  #search {order:1;width:100%}
+  #switchHelp {gap:5px 10px}
+  #compose {margin-left:auto}
   #compose {padding-inline:9px}
   #compose svg {display:none}
   #composer {width:calc(100% - 26px)}

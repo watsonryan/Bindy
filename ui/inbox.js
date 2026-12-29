@@ -34,15 +34,18 @@ class Inbox {
     const old = this.items.find(x => x.ticket === event.ticket);
     if (!old) return;
     this.dismiss(old);
+    if (old.kind === 'question' && !old.localTest && event.sent &&
+        ['submitted','resolved','forwarded'].includes(event.receipt)) return;
     const uncertain = event.receipt === 'uncertain';
-    if (!uncertain && !event.sent && !old.sending) return;
+    const expired = old.provider === 'claude' && event.receipt === 'expired';
+    if (!uncertain && !expired && !event.sent && !old.sending) return;
     // No answer drafts or command details live on in a receipt.
-    const {app, project, projectId, key, threadId, term, terminal, route, target, label} = old;
-    const receipt = {app, project, projectId, silenced:!!(event.silenced || old.silenced), key, threadId, term, terminal, route, target, label,
+    const {provider, app, project, projectId, key, threadId, term, terminal, route, target, label, sessionId} = old;
+    const receipt = {provider, app, project, projectId, sessionId, expired, silenced:!!(event.silenced || old.silenced), key, threadId, term, terminal, route, target, label,
       kind:'done', time:event.time, uncertain, text:event.reason,
-      receipt: uncertain ? 'Delivery uncertain.' : !event.sent ? 'Request closed.' :
+      receipt: expired ? 'Reply in Claude Code' : uncertain ? 'Delivery uncertain.' : !event.sent ? 'Request closed.' :
         event.receipt === 'forwarded' ? 'Reply sent to hook.' :
-        event.receipt === 'submitted' ? (old.action?.steer ? 'Sent to active turn.' : 'New turn submitted.') : 'Request resolved.'};
+        event.receipt === 'submitted' ? 'New turn submitted.' : 'Request resolved.'};
     if (this.add(receipt)) return receipt;
   }
 
@@ -52,6 +55,9 @@ class Inbox {
     const passive = x => sameSession(x) && !x.ticket && !x.receipt;
     const timed = Number.isSafeInteger(n.time);
     const time = timed ? n.time : Date.now();
+    if (n.provider==='claude' && !n.receipt && timed && (n.kind==='done' || n.guessed)) {
+      for (const x of this.items.filter(x=>x.expired && sameSession(x) && x.time<=time)) this.dismiss(x);
+    }
     // A Stop can arrive before a delayed permission hook, or echo a question
     // we already displayed. Retire only previews, never a live decision.
     if (n.provider === 'codex' && n.app === 'Codex' && n.key && n.turnId && !n.receipt) {

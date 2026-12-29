@@ -26,22 +26,34 @@
         <path d="M21 11q2-3 4 0M0 8h4m38 0h4"/>
         <path stroke="var(--ink)" stroke-linecap="round" d="M14 10v3m22-3v3"/>
       </svg>
-      <h1>Sessions</h1>
-      <input type="search" id="search" placeholder="Find a project or agent" aria-label="Find a project or agent">
+      <div>
+        <h1>Sessions</h1>
+        <div id="sessionApps"></div>
+      </div>
+      <input type="search" id="search" placeholder="Find a project, agent or pane" aria-label="Find a project, agent or pane"
+        aria-controls="rows" aria-describedby="switchHelp" aria-keyshortcuts="ArrowUp ArrowDown Enter Control+r Escape">
       <button id="compose" class="primary" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M20 11v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7M10 14l1-4 8-8 3 3-8 8z"/>
         </svg>
-        Send to session
+        <span id="composeLabel">Send to session</span>
       </button>
     </div>
     <nav aria-label="Filter sessions">
       <button data-filter="all">All</button><button data-filter="waiting">Needs you</button>
       <button data-filter="check" hidden>Check</button>
-      <button data-filter="working">Working</button><button data-filter="finished">Finished</button>
+      <button data-filter="working">Working</button><button data-filter="running" hidden>Open</button>
+      <button data-filter="finished">Finished</button>
       <button data-filter="idle" hidden>Idle</button>
       <button data-filter="saved" hidden>Saved</button>
     </nav>
+    <div id="switchHelp">
+      <span><kbd>↑</kbd> <kbd>↓</kbd> Select</span>
+      <span><kbd>Enter</kbd> Jump</span>
+      <span><kbd id="reviewKey">Ctrl+R</kbd> Review</span>
+      <span><kbd>Esc</kbd> <span id="escapeHint">Close</span></span>
+    </div>
+    <div id="switchSelection" role="status"></div>
     <p id="info" role="status" hidden></p>
   </header>
   <main id="rows" aria-label="Sessions"></main>
@@ -60,17 +72,17 @@
   <dialog id="composer" aria-labelledby="composeHeading">
     <div class="composeBar">
       <h2 id="composeHeading">Send to session</h2>
-      <span>Codex</span>
+      <span id="composeApp"></span>
     </div>
     <div class="composeBody">
-      <section id="chooser" aria-label="Choose a Codex session">
+      <section id="chooser" aria-label="Choose a session">
         <div class="chooseControls">
-          <input type="search" id="destinationSearch" placeholder="Find a Codex session" aria-label="Find a Codex session">
+          <input type="search" id="destinationSearch" placeholder="Find a session" aria-label="Find a session">
           <button id="refreshDestinations">Refresh</button>
         </div>
         <div id="destinations"></div>
       </section>
-      <section id="selectedDestination" aria-label="Selected Codex session" hidden>
+      <section id="selectedDestination" aria-label="Selected session" hidden>
         <div class="destinationCard">
           <div id="destination"></div>
           <button id="changeDestination">Change</button>
@@ -79,7 +91,7 @@
       </section>
       <div class="editor">
         <textarea id="composeText" rows="5" aria-label="Instructions" aria-describedby="textLimit"
-          placeholder="What should Codex do next?" spellcheck="false"></textarea>
+          placeholder="What should the agent do next?" spellcheck="false"></textarea>
         <ul id="attachments" aria-label="Attachments"></ul>
         <div class="attachBar">
           <button id="attachFiles">

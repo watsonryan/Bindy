@@ -65,6 +65,10 @@ test('IDs, timestamps and packet extensions cannot smuggle tool data into previe
   assert.equal(safe.time, undefined);
   assert.equal(safe.target, undefined);
   assert.doesNotMatch(packet(untrusted).toString(), /private/);
+  const q=normalize('claude',pre('AskUserQuestion',{question:'Choice?'}),{});
+  assert.equal(validate({...q,reviewIssue:'arbitrary private error'}).reviewIssue,undefined);
+  assert.equal(validate({...q,reviewIssue:'passive'}).reviewIssue,'passive');
+  assert.equal(validate({...e,reviewIssue:'passive'}).reviewIssue,undefined);
   assert.equal(validate({ ...e, term:['vscode'] }).term, '');
   assert.equal(normalize('codex', pre('AskUserQuestion', {question:'Wrong provider?'}), {}), null);
   assert.equal(normalize('claude', pre('request_user_input', {question:'Wrong provider?'}), {}), null);

@@ -62,12 +62,14 @@ jobs:
             exit 0
           fi
           notes="Apple silicon beta for macOS 13+. Ad-hoc signature only, no Apple notarization. See the README for setup and source instructions."
-          if [[ "$GITHUB_REF_NAME" == v0.8.0-beta.1 ]]; then
-            notes="Send screenshots, files and instructions to running or idle Codex chats. Review changes, reply to questions, and view math and local plots in Bindy.
+          if [[ "$GITHUB_REF_NAME" == v0.9.0-beta.1 ]]; then
+            notes="Press **⌘⇧B** to search Codex and Claude Code sessions by project, agent or tmux window. Use the arrow keys and Enter to jump to a verified pane on macOS. Bindy checks the live destination again before switching.
 
-          Bindy can now reconnect to active Codex chats after restart. Try **Settings → Notifications → Ask test question** to check your alerts. To save Quick ask transcripts and drafts, enable **History → Keep chats after restart**.
+          - Find running Claude Code sessions and see each agent’s connection status separately.
+          - Use number keys to answer questions. With [Claude interactive replies](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/claude.md) enabled, choose multiple options where offered or write your own answer. A countdown shows when to return to the terminal.
+          - Acknowledged question replies close quietly. Mute a single session or turn off successful task alerts in **Settings → Notifications**.
 
-          [User guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/guide.md) · [Checks and benchmarks](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/VERIFICATION.md)
+          [User guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/guide.md) · [Terminal support](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/terminals.md) · [Verification](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/VERIFICATION.md)
 
           $notes"
           fi

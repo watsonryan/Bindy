@@ -17,7 +17,7 @@
   }
   const panel=node('dialog'),heading=node('div','chat-heading'),title=node('h2'),context=node('small');
   panel.id='conversation';
-  panel.setAttribute('aria-label','Codex conversation');
+  panel.setAttribute('aria-label','Session conversation');
   const top=node('div','chat-top'),back=button('‹ Sessions',()=>panel.close());
   const refresh=button('Refresh',()=>state?.view==='workspace'?reviewGit():load(state));
   heading.append(title,context);
@@ -62,7 +62,7 @@
       for (const message of turn.messages) {
         const wrapper=node('div','chat-message '+message.role),text=node('div');
         const user=message.role==='user';
-        wrapper.append(node('b',null,user?'You':message.progress?'Codex · Progress':'Codex'),text);
+        wrapper.append(node('b',null,user?'You':data.destination.app+(message.progress?' · Progress':'')),text);
         if (user) text.textContent=message.text;
         else renderReply(text,message.text,files);
         body.append(wrapper);
@@ -168,7 +168,7 @@
     if (files.some(f=>f.patches.length)) summary.append(counts(files.reduce((n,f)=>n+f.added,0),files.reduce((n,f)=>n+f.removed,0)));
     if (turn.durationMs!=null) summary.append(node('span',null,duration(turn.durationMs)));
     if (turn.tests!=null) summary.append(node('span',null,turn.tests+' tests reported passed'));
-    body.append(summary,node('p','chat-note','Completed Codex patches for this turn. Counts include repeated edits.'));
+    body.append(summary,node('p','chat-note','Completed patches for this turn. Counts include repeated edits.'));
     if (turn.partial) body.append(node('p','chat-note','Partial history. Some messages or changes were omitted.'));
     for (const file of files) body.append(filePanel(file));
     if (!files.length) body.append(node('div','chat-note','No file edits were recorded in this part of the turn.'));
@@ -227,7 +227,7 @@
     current.selected=result.selected;
     current.partial=null;
     title.textContent=d.label;
-    context.textContent=[d.project,'Codex',d.ref,d.mode==='working'?'Working':'Idle'].join(' · ');
+    context.textContent=[d.project,d.app,d.ref,d.mode==='working'?'Working':'Idle'].filter(Boolean).join(' · ');
     follow.textContent=d.hasDraft?'Resume draft':'Follow up';
     follow.disabled=d.readOnly;
     status.textContent=d.readOnly?'Review pending requests in the terminal.':'Recent turns · '+turns.length;
@@ -240,13 +240,13 @@
     show(current.view,preserve);
   }
   function streamText() {
-    if (!state?.partial || state.view!=='chat') return;
+    if (!state?.partial || !state.data || state.view!=='chat') return;
     const end=bottom();
     let text=body.querySelector('.chat-stream');
     if (!text) {
       const box=node('div','chat-message agent');
       text=node('div','chat-stream');
-      box.append(node('b',null,'Codex · Writing'),text);
+      box.append(node('b',null,state.data.destination.app+' · Writing'),text);
       body.append(box);
     }
     renderReply(text,state.partial.text);
@@ -281,7 +281,7 @@
     }
     cleanup();
     state={id,turnId,figures:new Map()};
-    title.textContent='Codex';
+    title.textContent='Conversation';
     context.textContent='Checking session…';
     body.replaceChildren(node('p','chat-note','Loading recent messages…'));
     status.textContent='';

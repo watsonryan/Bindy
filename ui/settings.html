@@ -118,6 +118,7 @@
       <section class="card" id="providers" aria-live="polite">
         <article id="codex">
           <div class="row"><b>Codex <span></span></b><span class="pill">Checking…</span></div>
+          <span class="replyStatus pill" hidden></span>
           <p></p><small></small>
           <div id="hookGuide" hidden>
             <div id="nextStep" hidden>
@@ -140,6 +141,7 @@
         </article>
         <article id="claude">
           <div class="row"><b>Claude Code <span></span></b><span class="pill">Checking…</span></div>
+          <span class="replyStatus pill" hidden></span>
           <p></p><small></small>
           <div class="actions" hidden>
             <button data-hook="claude">Install alerts</button><button data-hook="interactive">Enable replies</button><button data-hook="removeClaude">Remove</button>
@@ -195,6 +197,10 @@
         </div>
       </section>
       <section id="timing" class="card heading" hidden>
+        <label class="row" for="showCompletions">
+          <span><b>Notify when a task succeeds</b><small>Turn off to skip completion pop-ups and sounds. Failures, questions and approvals still use your other alert settings.</small></span>
+          <input id="showCompletions" type="checkbox" role="switch">
+        </label>
         <label class="row" for="minimumSeconds">
           <span><b>Show completions after</b><small>Skip pop-ups for shorter tasks. Questions and approvals still come through.</small></span>
           <select id="minimumSeconds" aria-label="Minimum task duration">
@@ -214,6 +220,10 @@
       <section id="muted" class="heading" hidden>
         <h1>Muted projects <span id="mutedTotal"></span></h1>
         <div class="card" id="mutedList"></div>
+      </section>
+      <section id="mutedSessions" class="heading" hidden>
+        <h1>Muted sessions <span id="mutedSessionTotal"></span></h1>
+        <div class="card" id="mutedSessionList"></div>
       </section>
       <div class="row heading">
         <h1>History <span id="total"></span></h1>

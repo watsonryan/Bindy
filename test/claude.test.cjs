@@ -9,7 +9,7 @@ const { once } = require('node:events');
 const { spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const { listen } = require('../src/pipe.cjs');
-const { describe, response } = require('../src/claude-actions.cjs');
+const { describe, response, reviewIssue } = require('../src/claude-actions.cjs');
 const { createClaude } = require('../src/claude.cjs');
 
 const ask = require('./fixtures/claude-question.json');
@@ -27,7 +27,7 @@ test('AskUserQuestion uses exact original question text and labels, without trus
   const both = {...ask, tool_input:{questions:[q,next]}};
   const action = describe(both);
   assert.equal(action.kind,'question');
-  assert(action.questions.every(q=>q.requiresChoice && !q.allowText));
+  assert(action.questions.every(q=>q.allowText && !q.requiresChoice && !q.multiSelect));
   assert.deepEqual(response(both,{answers:[...answer.answers,{id:'q1',choice:0,text:''}]}),{
     hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'allow',updatedInput:{
       questions:[q,next],answers:{'Which orbit should I plot?':'B','Which color?':'C'}
@@ -38,6 +38,43 @@ test('AskUserQuestion uses exact original question text and labels, without trus
     {answers:[{id:'q0',choice:2}]}, {answers:[{id:'q0',choice:'1'}]},
     {answers:[{id:'q0',choice:0,text:'different'}]}, {answers:[{id:'q1',choice:0}]},
     {...answer,updatedInput:{answers:{}}}]) assert.equal(response(ask,input),null);
+});
+
+test('Claude answers include only validated selections or a separate custom response', () => {
+  const first = {...ask.tool_input.questions[0],multiSelect:true};
+  const next = {...first,question:'Any other instructions?',multiSelect:false};
+  const event = {...ask,permission_mode:'auto',tool_input:{questions:[first,next]}};
+  assert.deepEqual(describe(event)?.questions.map(q=>q.multiSelect),[true,false]);
+  const multi = {id:'q0',choice:[1,0],text:''};
+  const custom = {id:'q1',choice:null,text:'  Plot both.  '};
+  const result = (a,b=custom)=>response(event,{answers:[a,b]});
+  assert.deepEqual(result(multi).hookSpecificOutput.updatedInput,{
+    questions:[first,next],answers:{'Which orbit should I plot?':'A, B','Any other instructions?':'Plot both.'}
+  });
+  assert.equal(result({...custom,id:'q0'}).hookSpecificOutput.updatedInput.answers[first.question],'Plot both.');
+  for (const choice of [0,[],[1,1],[-1],[0,2],['0'],[null],null])
+    assert.equal(result({...multi,choice}),null);
+  for (const text of ['  ','Password?','a\u202eb','x'.repeat(2049)]) assert.equal(result(multi,{...custom,text}),null);
+  assert.equal(result({...multi,text:'extra'}),null);
+  assert.equal(result(multi,{...custom,choice:0}),null);
+  assert.equal(result(multi,{id:'q1',choice:[0]}),null);
+});
+
+test('Auto mode accepts single-choice questions without enabling Bash review', () => {
+  const question = {...ask,permission_mode:'auto'};
+  assert.equal(describe(question)?.kind,'question');
+  assert.deepEqual(response(question,answer),{hookSpecificOutput:{
+    hookEventName:'PreToolUse',permissionDecision:'allow',
+    updatedInput:{questions:ask.tool_input.questions,answers:{'Which orbit should I plot?':'B'}}
+  }});
+  const bash = {...command,permission_mode:'auto'};
+  assert.equal(describe(bash),null);
+  assert.equal(response(bash,{decision:'accept'}),null);
+  for (const invalid of [
+    {...question,agent_id:'child'}, {...question,tool_use_id:''},
+    {...question,permission_mode:'bypassPermissions'}, {...question,permission_mode:'unknown'},
+    {...question,tool_input:{questions:[{...ask.tool_input.questions[0],multiSelect:'true'}]}}
+  ]) assert.equal(response(invalid,answer),null);
 });
 
 test('only a single Bash permission decision is ever granted, never permission suggestions', () => {
@@ -53,10 +90,18 @@ test('only a single Bash permission decision is ever granted, never permission s
     assert.equal(response(command,input),null);
 });
 
+test('passive previews distinguish unavailable hooks from tool, mode and request restrictions',()=>{
+  assert.equal(reviewIssue(ask),'connection');
+  assert.equal(reviewIssue({...ask,agent_id:'other'}),'agent');
+  assert.equal(reviewIssue({...command,tool_name:'Edit'}),'tool');
+  assert.equal(reviewIssue({...command,permission_mode:'auto'}),'mode');
+  assert.equal(reviewIssue({...ask,tool_input:{questions:[],answers:{}}}),'unsupported');
+});
+
 test('unknown, sensitive, preanswered, ambiguous or privileged requests stay in the terminal', () => {
   const q = ask.tool_input.questions[0];
   const badQuestions = [
-    {...q, multiSelect:true}, {...q, isSecret:true}, {...q, question:'Password?'},
+    {...q, multiSelect:1}, {...q, isSecret:true}, {...q, question:'Password?'},
     {...q, options:[{label:'A'},{label:'A'}]}, {...q, options:[]},
     {...q, question:'__proto__'}, {...q, header:'\x1b[2J'}, {...q, options:[...q.options,{label:'x',preview:'y'}]}
   ];
@@ -211,9 +256,11 @@ test('unflagged, unsupported and private hooks stay passive. Internal sessions s
     [command,undefined,{BINDY_PRIVATE:'1'}],[command,undefined,{BINDY_ALERTS_ONLY:'1'}],
     [ask,undefined,{BINDY_INTERNAL:'1'}]]) assert.equal(await f.run(...args).result,null);
   await until(()=>f.passive.length===5);
+  assert.deepEqual(f.passive.map(e=>e.reviewIssue),['passive','passive','tool',undefined,'alerts']);
   assert.equal(f.cards.length,0);
   assert.doesNotMatch(JSON.stringify(f.passive),/npm test/);
   f.app.close();
   assert.equal(await f.run(command).result,null);
   await until(()=>f.passive.length===6);
+  assert.equal(f.passive.at(-1).reviewIssue,'connection');
 });

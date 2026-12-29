@@ -5,6 +5,29 @@ const path = require('node:path');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { inspectHooks, codexLabels } = require('../bin/setup.cjs');
+const { agentName } = require('./events.cjs');
+
+// Hook installation alone does not prove a reply path is open.
+function replyStatus({online,alertsOnly,codex,claude,active,claudeReady}) {
+  const rows=[];
+  for (const [provider,config] of Object.entries({codex,claude})) {
+    const connected=provider==='codex' && active>0;
+    if (!connected && (!config || config.configured==='absent')) continue;
+    const add=(state,label)=>rows.push({provider,app:agentName(provider),state,label});
+    if (!online) add('offline','Listener offline');
+    else if (config?.disabled || config?.trust==='disabled') add('offline','Hooks disabled');
+    else if (alertsOnly) add('alerts','Alerts only');
+    else if (connected) add('interactive',active===1?'1 live chat':active+' live chats');
+    else if (config.configured!=='installed') add('setup','Check setup');
+    else if (provider==='codex') {
+      if (config.trust && config.trust!=='trusted') add('setup','Check hook trust');
+      else add('alerts','Waiting for a live chat');
+    } else if (!config.interactive) add('alerts','Alerts only');
+    else if (!claudeReady) add('offline','Reply listener unavailable');
+    else add('interactive','Ready for supported requests');
+  }
+  return rows;
+}
 
 function findCli(name, env = process.env) {
   if (name !== 'codex' && name !== 'claude') return null;
@@ -172,7 +195,7 @@ async function providerStatus(provider, { env = process.env, timeoutMs = 3500 } 
     }[trust];
   }
   if (provider==='claude' && configured==='installed' && !config.disabled)
-    detail=(config.interactive?'Interactive review on. ':'Notifications only. ')+detail;
+    detail=(config.interactive?'Review hooks installed. ':'Notifications only. ')+detail;
   return { path:file, version, configured, trust, detail, interactive:!!config.interactive, checks };
 }
 
@@ -181,4 +204,4 @@ async function getStatus(options) {
   return { codex, claude };
 }
 
-module.exports = { findCli, getStatus, providerStatus, hookChecks, listCodexModels };
+module.exports = { findCli, getStatus, providerStatus, hookChecks, listCodexModels, replyStatus };

@@ -1,5 +1,9 @@
 # Review Claude Code requests in Bindy
 
+Open **Sessions** to find running Claude Code terminals, including ones started before Bindy. Discovery uses the current profile’s `sessions` directory and checks the process and working directory. It works without notification hooks when Claude Code publishes compatible local session metadata. On macOS, **Terminal ↗** can select the corresponding tmux pane. If a session is missing, check that both programs use the same `CLAUDE_CONFIG_DIR` and click **Refresh**.
+
+Discovery doesn’t read transcripts or recreate pending questions. Install hooks for new alerts and enable interactive review to answer supported requests. **Send to session** and **Open chat** remain available for connected Codex chats only.
+
 **Upgrading from 0.4** · Existing alerts and reviews still work. To track working sessions and failures, reinstall your existing mode with `bindyctl setup install claude` or `bindyctl setup install claude-interactive`, then restart Claude Code. This adds UserPromptSubmit and StopFailure. Bindy discards the prompt text.
 
 Interactive review is optional. Use Claude Code 2.1.335 or newer on macOS or Linux for the [Interrupt hook](https://code.claude.com/docs/en/hooks#interrupt). You can keep using your normal terminal and project.
@@ -14,24 +18,26 @@ npm run setup -- install claude-interactive
 
 Restart Bindy and Claude Code. Review the configured commands in Claude Code’s `/hooks` screen. Only enable commands pointing at the Node executable and Bindy checkout you trust. The setup command uses your selected Claude profile (`CLAUDE_CONFIG_DIR`, otherwise `~/.claude`). It backs up changed existing settings and preserves unrelated hooks.
 
-- **Answer a question.** Select one offered option for each question, then choose **Send reply**. No option is chosen for you.
+- **Answer a question.** Select an option for each question, or several where marked **Select one or more**. Number keys toggle choices. Choose **Write my own answer** to send text instead of the listed options. **Back to choices** restores your selections. Choose **Send reply** when ready.
 - **Review a Bash command.** Check the command and working directory. **Approve once** applies only to this request. **Deny** declines this request. Bindy never saves a permission rule or changes Claude’s permission mode.
 - **Use terminal** releases the waiting hook without a decision, so Claude Code can continue its ordinary prompt flow. **Later** hides the card while its timer continues.
 
-A synchronous hook can wait up to 55 seconds. If Bindy is unavailable, the hook expires, or the connection closes before you choose, Bindy returns no decision. Claude Code’s normal checks still apply. An interrupt or session end closes pending cards for that session. If you already responded elsewhere, rely on the original terminal for the outcome.
+A countdown on the card and in Sessions shows how much of the 55-second reply window remains. When time runs out, use the terminal button on the expired card to continue. Bindy sends no decision on timeout, disconnect or interruption. Claude Code’s normal checks still apply.
 
-A **Reply sent to hook** receipt means the helper wrote the selected response to its output. Claude Code and other installed hooks can still affect what happens. Check the original terminal after uncertain delivery. Bindy never retries a decision.
+Question replies close quietly once the helper acknowledges writing the answer. For approvals, **Reply sent to hook** confirms the helper wrote your decision. Claude Code and other installed hooks can still affect the outcome. Check the original terminal after uncertain delivery. Bindy never retries a decision.
 
 ## Supported requests
 
 | Claude Code event | Bindy behavior |
 | --- | --- |
-| [PreToolUse for AskUserQuestion](https://code.claude.com/docs/en/hooks#tools-that-require-user-interaction) | One to four single-choice questions with two to four options each. The hook returns the original questions with an `answers` map in `updatedInput`, using the exact selected labels. |
+| [PreToolUse for AskUserQuestion](https://code.claude.com/docs/en/hooks#tools-that-require-user-interaction) | One to four questions with two to four options each. Bindy returns selected labels in option order, joined with commas for multiple selections, or a custom answer up to 2,048 characters. |
 | [PermissionRequest for Bash](https://code.claude.com/docs/en/hooks#permissionrequest-decision-control) | A foreground, single-line Bash command with an absolute working directory. Only an explicit one-time allow or deny decision is returned. |
 | [Interrupt](https://code.claude.com/docs/en/hooks#interrupt) and [SessionEnd](https://code.claude.com/docs/en/hooks#sessionend) | Cancel outstanding reviews. These hooks never make decisions. |
-| Other tools, multiple selections, free text, background execution, sandbox overrides, unfamiliar or sensitive payloads | Use the original terminal. Bindy may show a passive preview when available. |
+| Other tools, background execution, sandbox overrides, unfamiliar or sensitive payloads | Use the original terminal. Bindy may show a passive preview with a brief explanation. |
 
-Review supports top-level sessions in default, manual, plan and acceptEdits modes. Claude Code decides when a permission prompt is required. Bindy cannot force a prompt for an already allowed command.
+In top-level sessions, Bindy supports questions and Bash review in default, manual, plan and acceptEdits modes. **Auto mode** also supports questions. Claude Code keeps control of Bash decisions in Auto mode.
+
+Claude must use `AskUserQuestion` to open the picker. A numbered list in a chat message has no reply hook. If a question has already opened in the terminal, answer it there. Bindy can handle the next supported question.
 
 ## Privacy and routing
 

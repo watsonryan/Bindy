@@ -85,11 +85,12 @@ function createComposer(api,notify) {
   }
   function description(d,choice=false) {
     const block=el('div','recipient');
-    const name=el('strong',null,d.project||'Codex');
+    const name=el('strong',null,d.project||d.app);
     const label=el('span','sessionTitle',d.label||'Untitled session');
     name.title=name.textContent;
     label.title=label.textContent;
     const line=el('div','sessionLine');
+    if (choice && d.project) line.append(el('span','recipientNote',d.app));
     line.append(label,el('span','sessionRef',d.ref));
     if (choice && d.recent) line.append(el('span','recipientNote','Last used'));
     if (choice && d.hasDraft) line.append(el('span','recipientNote','Draft'));
@@ -103,6 +104,7 @@ function createComposer(api,notify) {
     await run(()=>api.prepare(id,!hasDraft()),result=>{
       if (destination?.identity!==result.destination.identity) $('keepText').checked=false;
       destination=result.destination;
+      $('composeApp').textContent=destination.app;
       ticket=result.ticket;
       if (result.restored) {
         $('keepText').checked=!!result.restored.persistent;
@@ -124,7 +126,7 @@ function createComposer(api,notify) {
     host.replaceChildren();
     const term=search.value.trim().toLowerCase();
     for (const d of choices) {
-      if (![d.label,d.project,d.ref].join(' ').toLowerCase().includes(term)) continue;
+      if (![d.app,d.label,d.project,d.ref].join(' ').toLowerCase().includes(term)) continue;
       const button=el('button','destinationChoice');
       button.dataset.destination=d.id;
       button.disabled=busy;
@@ -134,12 +136,13 @@ function createComposer(api,notify) {
     }
     if (!host.childElementCount) {
       host.append(el('p','chooseHint',choices.length?'No matching sessions.':
-        'No available Codex sessions. Open a chat in Codex, then refresh.'));
+        'No sessions available for direct messages. Open a supported chat, then refresh.'));
     }
   }
   async function choose() {
     const token=++load;
     destination=null;
+    $('composeApp').textContent='';
     ticket=null;
     choices=[];
     $('selectedDestination').hidden=true;
@@ -158,7 +161,7 @@ function createComposer(api,notify) {
       renderChoices();
     } catch {
       if (token===load) $('destinations').replaceChildren(
-        el('p','chooseHint','Couldn’t reach Codex. Check the shared app server and refresh.'));
+        el('p','chooseHint','Couldn’t load sessions. Check the shared app server and refresh.'));
     }
   }
   function showFiles(next) {
@@ -225,6 +228,7 @@ function createComposer(api,notify) {
     ++load;
     dialog.close();
     destination=ticket=null;
+    $('composeApp').textContent='';
     choices=[];
     text.value='';
     $('keepText').checked=false;
@@ -269,7 +273,7 @@ function createComposer(api,notify) {
         ticket=null;
         return report('Delivery uncertain. Check the terminal before sending again.');
       }
-      const {project,label,ref}=destination;
+      const {app,project,label,ref}=destination;
       const ack=result.receipt;
       if (!ack || ack.ref!==ref || ack.images+ack.texts+ack.paths!==payload.ids.length) {
         ticket=null;
@@ -279,7 +283,7 @@ function createComposer(api,notify) {
         .filter(([n])=>n).map(([n,kind])=>n+' '+kind+(n===1?'':'s'));
       close();
       notify('Sent to '+[project,label,ref].filter(Boolean).join(' · ')+
-        (counts.length?' — Codex accepted '+counts.join(', '):' · Text only')+
+        (counts.length?' — '+app+' accepted '+counts.join(', '):' · Text only')+
         (result.warning?' · '+result.warning:''),!result.warning);
     },true);
   }

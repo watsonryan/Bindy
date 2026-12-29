@@ -102,7 +102,7 @@ Run `bindyctl doctor` from a second terminal in the project. From source, run `n
 
 To check questions, ask Codex in Plan mode to offer two choices using a structured question. Confirm that the card shows the right session. The sample alert commands above also accept `approval` or `done`. These samples can never authorize an action.
 
-The paperclip header reports connection status. **Interactive** indicates an active Codex connection. **Alerts only** is normal before the first Codex connection. **Finish setup** means one or more hooks still need review. If you enabled only **Turn finished**, the other three can keep this reminder visible. **Offline** means the local listener is unavailable.
+The paperclip header shows each configured provider separately. Hover for details or open **Settings → Setup**. Green means Codex has a live chat or Claude Code’s reply listener is ready. Amber means alerts only, waiting for a live chat, or setup needs attention. Red means a listener or hook is unavailable. Each request still needs a verified reply connection.
 
 Codex replies need a terminal connected to the [shared app server](https://github.com/openai/codex/blob/main/codex-rs/app-server-daemon/README.md). An embedded server can still send notifications. If the socket is unavailable, check that the terminal and Bindy use the same account and `CODEX_HOME`. Inspect `codex app-server daemon --help`. On supported installations, `codex app-server daemon start` starts the shared service. Reopen Codex after starting it. A client launched with `--no-daemon` cannot join that server. Bindy leaves daemon management to you.
 
@@ -110,10 +110,12 @@ Codex replies need a terminal connected to the [shared app server](https://githu
 
 Open the question card in the popup or choose **Sessions → Needs you → Review**. Check the project and chat, then pick an option or enter a custom response where offered. Quick ask always opens a separate conversation.
 
+With the picker focused, **1–9** toggle the corresponding numbered options. **↑ ↓** moves focus and **Space** selects. Use **Tab** to reach another question or the send button. Digits and arrows work normally while typing. Selecting an option leaves the answer in draft until you send. An acknowledged question reply closes quietly. Approval receipts and delivery warnings remain visible.
+
 - **Send reply** answers a pending request. Bindy checks the original thread and request before sending.
 - **Send to active turn** answers questions while Codex keeps working. Bindy sends your answers together to the original thread and turn. Each answer includes its question ID so [Codex can clear the matching questions](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/chatwidget/replay.rs#L782-L796) from the terminal.
 - **Start new turn** is for a possible question at the end of an idle, verified Codex conversation. It starts another model turn.
-- **Terminal only** means Bindy has a preview, the connection is missing, or the prompt cannot be handled safely in the popup. Use the terminal button if available.
+- **Terminal only** explains why the reply controls are unavailable. For example, a question written as ordinary chat text has no reply request. Use the terminal button if available.
 
 If you see a delivery warning, check the terminal before sending again. Bindy never retries your response automatically.
 
@@ -121,7 +123,7 @@ If you see a delivery warning, check the terminal before sending again. Bindy ne
 
 With all four Codex hooks trusted and interactive replies enabled, Bindy checks the shared local Codex server at startup and after wake. It can rejoin active terminal chats and recover pending questions without another prompt. If you just trusted hooks, open **Setup → Check again**. Use **Sessions** to find idle chats that are still loaded.
 
-Bindy checks up to 128 loaded threads and keeps up to 16 live connections. It verifies the current turn and checks the latest 32 items for unanswered follow-up questions after the last user input. It never recreates an approval from an old transcript. Exact pane navigation and focused-pane silence need a fresh hook with the pane ID. A terminal using a separate server may remain disconnected.
+Bindy checks up to 128 loaded threads and keeps up to 16 live connections. It verifies the current turn and checks the latest 32 items for unanswered follow-up questions after the last user input. It never recreates an approval from an old transcript. Recovered chats need a fresh hook for focused-pane silence. On macOS you can also [find a recovered chat in tmux](terminals.md#jumping-to-a-tmux-session). A terminal using a separate server may remain disconnected.
 
 ## Review decisions
 
@@ -224,7 +226,9 @@ If a combination is unavailable, Bindy keeps the previous working one. A conflic
 
 ## Working with multiple terminals
 
-Open **Sessions…** and search for a project or agent. Select **Needs you** to see questions and approvals, then choose **Review** on a row. **Pin** keeps a session at the top of its group. **Rename** sets a short label in Bindy. The terminal chat title stays unchanged. Pins and names survive restarts. **Saved** lists sessions waiting to reconnect. Bindy waits for fresh session information before offering actions for them.
+Open **Sessions…** and type words from a project, agent, session label or verified tmux window. Terms can appear in any order. **↑ ↓** selects a row and **Enter** jumps to its terminal on macOS. Use **Ctrl+R** in search or **R** on a row to review the selected request. **⌘F** or **Ctrl+F** returns to search. **Esc** clears the search, then closes Sessions. Opening a request never submits a decision.
+
+Select **Needs you** to see questions and approvals. **Pin** keeps a session at the top of its group. **Rename** sets a short label in Bindy. The terminal chat title stays unchanged. Pins and names survive restarts. **Saved** lists sessions waiting to reconnect. Bindy waits for fresh session information before offering actions for them.
 
 Filter by **Working** or **Finished** to see elapsed time and recent activity. **Check** collects sessions that might need attention without sending extra pop-ups.
 
@@ -232,10 +236,14 @@ Filter by **Working** or **Finished** to see elapsed time and recent activity. *
 | --- | --- |
 | **Possibly stalled** | No activity for ten minutes. A long command may still be running. |
 | **Possibly abandoned** | No activity or confirmation of work for 30 minutes. Check whether the terminal closed. |
-| **Monitor offline** | Bindy couldn’t reach the local Codex server. The agent may still be working. |
+| **Open** | Bindy found a running terminal but couldn’t confirm whether it’s working or idle. |
+| **Monitor offline** | Bindy couldn’t refresh the session list for this agent. The agent may still be working. |
 | **Not listed** | A previously listed session was missing from a successful refresh. Check the original terminal. |
 
-Bindy looks up working and idle Codex terminal chats on the local shared server when you open **Sessions**, click **Refresh**, and every 30 seconds while the window is visible. It requests metadata only, skips child agents and chats waiting on decisions, and leaves your existing alerts alone. Select **Idle** to find a chat you can continue. The terminal button appears when an event identifies the original pane.
+When you open **Sessions**, click **Refresh**, or leave the window visible for 30 seconds, Bindy checks both local sources independently. Search by project or agent. The header shows the agents in the current view. Select **Idle** to find a chat you can continue.
+
+- **Claude Code** sessions can appear before the first hook arrives, including after a Bindy restart. Bindy matches the local session registry against running interactive terminals. On macOS, choose **Terminal ↗** to return to a matching terminal or tmux pane. [Claude Code hooks](claude.md) supply alerts and optional interactive review.
+- **Codex** discovery reads metadata from the shared app server, skipping child agents and chats waiting on decisions. If a chat has no terminal link and a local tmux server is running, **Find in tmux** can locate a unique Codex client in that folder.
 
 Durations, file counts and reported test results appear when available. Bindy keeps up to 64 sessions in memory. Unanswered previews expire after 30 minutes without updates. Live requests remain until they close.
 
@@ -315,6 +323,7 @@ Open **Notification history** from the glasses menu or choose **Settings → Not
 
 ### Choose when to interrupt
 
+- **Notify when a task succeeds** is on by default. Turn it off to skip successful completion pop-ups and sounds. History still records them. Failure, question and approval alerts follow their usual settings.
 - **Show completions after** filters successful completions by task duration. Choose **Any duration** (the default), 5, 10, 30 or 60 seconds. History marks filtered completions **Short task**. A failure, question, approval or completion with an unknown duration can still appear. A reported failure shows **Task failed** in history.
 - **Group completions** is on by default. When several sessions finish within about two seconds, the first pop-up appears immediately and updates as more results arrive. Each result still has its own history entry.
 - **Notification sounds** starts with all four sounds muted. Expand it to set individual volumes for completions, questions, approvals and failures. **Preview** plays the sound at your selected level, or 35% for a muted sound, without changing your settings. Sound playback uses `afplay` on macOS and `paplay` on Linux.
@@ -329,11 +338,12 @@ With focused-pane silence on, **Remind me when I leave** can bring back a pendin
 
 ### Pause alerts
 
+- **Mute session** on a Codex or Claude alert silences future alerts from that one session. Other chats in the same directory keep their own settings. Choose **Settings → Notifications → Muted sessions** to unmute, even after a restart.
 - **Mute project** on an alert or history entry silences pop-ups from that exact working folder. Folders that share a name get a short identifying suffix. Symlink aliases and different subfolders are distinct. A local agent that supplies only a project label is grouped by that label.
 - **Do Not Disturb** pauses all new pop-ups until you resume. **Snooze** replaces it with a timer for 15 minutes, 30 minutes, 1 hour or 4 hours. Restarting Bindy keeps the remaining time. **Resume notifications** ends the pause without replaying old alerts. Project mutes remain in force.
 - **Review alerts** opens pending requests. History is read-only. Silencing never accepts or denies an action. For a silenced synchronous Claude hook, Bindy immediately returns control to the terminal.
 
-Bindy saves notification timing, sound levels, Do Not Disturb, the focused-pane preference and muted folder names with hashed identifiers in `~/.bindy/notifications.json`. It saves no alert previews or terminal pane IDs there. Private mode hides project controls and strips history text and folder names.
+Bindy saves notification preferences and mutes in `~/.bindy/notifications.json`. Mutes contain a hashed identifier, the folder name and, for session mutes, the provider. Bindy saves no alert previews or terminal pane IDs there. Private mode hides mute controls and strips history text and folder names.
 
 <img src="assets/notifications.png" width="420" alt="Bindy Notifications with snooze, project mutes and a history of silenced alerts">
 

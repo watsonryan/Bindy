@@ -37,7 +37,7 @@ window.createReviewQueue=function createReviewQueue({items,show,leave,fold,termi
 
   let active=false, current, expanded=false, queue=[], confirmation, allowing;
   const skipped=new Set();
-  const pending=n=>n.kind==='approval'||n.kind==='question';
+  const pending=n=>n.kind==='approval'||n.kind==='question'||n.expired;
   function cancelApproval() {
     confirmation?.remove();
     confirmation=null;
@@ -84,7 +84,7 @@ window.createReviewQueue=function createReviewQueue({items,show,leave,fold,termi
         const target=[n.project,n.label,n.threadId?.slice(-8)||n.key?.slice(0,8)].filter(Boolean).join(' · ');
         const draft=n.drafts?.some(d=>d.choice!==null || d.text);
         const status=n.sending?'Sending…':draft?'Draft':!n.ticket?'Terminal only':'';
-        card.append(node('small',[n.app,n.kind==='approval'?'Approval':'Question',status].filter(Boolean).join(' · ')),
+        card.append(node('small',[n.app,n.expired?'Expired':n.kind==='approval'?'Approval':'Question',status].filter(Boolean).join(' · ')),
           node('h1',target||n.app),node('p',n.action?.questions?.[0]?.question||n.action?.reason||n.action?.title||n.text||''),
           button('reviewOpen','Open request ↵',()=>{ if (current===n) openCard(); }));
       }
@@ -111,7 +111,8 @@ window.createReviewQueue=function createReviewQueue({items,show,leave,fold,termi
     current=queue[Math.max(0,index)]||queue[0];
     const uncertain=removed && items.some(n=>n.uncertain && n.key===removed.key && n.app===removed.app &&
       n.time>=removed.time);
-    render(uncertain?'Check delivery in the original terminal.':removed?'Request closed.':'');
+    render(uncertain?'Check delivery in the original terminal.':removed && current?.expired?
+      'The reply window expired. Continue in the original terminal.':removed?'Request closed.':'');
     position.focus({preventScroll:true});
   }
   function open() {
@@ -186,7 +187,7 @@ window.createReviewQueue=function createReviewQueue({items,show,leave,fold,termi
     if (key==='r') {
       if (current.kind!=='question' || !current.ticket)
         return render(current.ticket?'Review the details and choose a decision.':'Answer in the original terminal.');
-      const field=byId('decisionArea').querySelector('.answerText:not(:disabled),.choiceOption:not(:disabled)');
+      const field=byId('decisionArea').querySelector('.answerText:not(:disabled):not([hidden]),.choiceOption:not(:disabled)');
       field?.focus();
     }
   },true);

@@ -352,6 +352,12 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     assert(await js("historyRow({kind:'done',app:'Codex',time:Date.now(),silenced:true,short:true}).querySelector('.quiet').textContent==='Short task'"));
     assert(await js("historyRow({kind:'done',app:'Codex',time:Date.now(),failed:true}).querySelector('.entry b').textContent==='Task failed'"));
     await set('minimumSeconds',10,'notificationState.minimumSeconds===10');
+    await click('#showCompletions',"!notificationState.showCompletions && $('minimumSeconds').disabled && $('groupCompletions').disabled");
+    alert('quiet','/fixtures/done','All checks passed.');
+    await expect("notificationState.history[0]?.cause==='completions' && $('history').textContent.includes('Completion alerts were off')");
+    assert(await main('compact'),'Successful completion stays in history without opening the paperclip');
+    await click('#clearHistory', "!$('empty').hidden");
+    await click('#showCompletions',"notificationState.showCompletions && !$('minimumSeconds').disabled && $('minimumSeconds').value==='10' && !$('groupCompletions').disabled");
     await set('minimumSeconds',0,'notificationState.minimumSeconds===0');
     await click('#groupCompletions','!notificationState.groupCompletions');
     await click('#groupCompletions','notificationState.groupCompletions');
@@ -405,6 +411,19 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     await click('#resume',"!notificationState.until && !notificationState.dnd");
     await click('#clearHistory', "!$('empty').hidden && !$('muted').hidden");
     await click('#mutedList button', "$('muted').hidden");
+    alert('session','/fixtures/sessions','One check passed.');
+    await until(()=>main("shown && !compact && !$('sessionMute').hidden"),'session mute control');
+    await main("$('sessionMute').click()");
+    await expect("notificationState.mutedSessions.length===1 && !$('mutedSessions').hidden");
+    assert(await js("$('mutedSessionList').textContent.includes('Codex · sessions')"));
+    await until(()=>main("$('sessionMute').textContent==='Unmute session'"),'session muted');
+    await main("$('dismiss').click()");
+    await until(()=>main('compact'),'session alert dismissed');
+    alert('session','/fixtures/sessions','Two checks passed.');
+    await expect("notificationState.history[0]?.cause==='session' && $('history').textContent.includes('session was muted')");
+    assert(await main('compact'),'Muted session stays in history without opening the paperclip');
+    await click('#clearHistory', "!$('empty').hidden && !$('mutedSessions').hidden");
+    await click('#mutedSessionList button', "$('mutedSessions').hidden && !notificationState.mutedSessions.length");
     await click('#testQuestion',"state.testState==='pending' && notificationState.history[0]?.outcome==='shown'");
     await until(()=>main("shown?.localTest && !compact && $('replySubmit').disabled"),'local question displayed');
     const ticket=await main('shown.ticket');
@@ -421,7 +440,7 @@ else if (process.argv.slice(2).join(' ')==='app-server --stdio') {
     assert(await js("!JSON.stringify(notificationState).includes('Secret sample')"));
     await click('#clearHistory', "!$('empty').hidden");
     await click('#generalTab',"!$('general').hidden");
-    console.log('Notification history, per-project muting, DND, snooze and menu synchronization passed.');
+    console.log('Notification history, project and session mutes, completion alerts, DND, snooze and menu synchronization passed.');
   }
   require('../src/main.cjs');
 }

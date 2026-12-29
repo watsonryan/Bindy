@@ -92,11 +92,17 @@ if (!process.versions.electron) {
     const appearance={get:()=>({theme:'light',accent:'blue'})};
     const sessions=createSessions({onChange:()=>dashboard.refresh()});
     const dashboard=createDashboard({appearance,sessions,openCodex,onDiscover:sessions.discover,platform:'darwin',
+      readTmuxLabels:async targets=>new Map([...targets].filter(([,route])=>route.key==='c')
+        .map(([id])=>[id,'tmux · build / 1:editor / pane 0'])),
       reveal:async route=>{selected=route;return 'ambiguous';},
       onReview:id=>{reviewed=id;},onSetup:()=>{setup=true;}});
     dashboard.open();
     let win=BrowserWindow.getAllWindows()[0];
     const js=expression=>win.webContents.executeJavaScript(expression);
+    const key=(key,options={})=>js(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown",
+      ${JSON.stringify({key,bubbles:true,cancelable:true,...options})}))`);
+    const searchFor=value=>js(`$("search").focus();$("search").value=${JSON.stringify(value)};
+      $("search").dispatchEvent(new Event("input"))`);
     async function until(expression) {
       for(let i=0;i<150;i++){
         if(await js(expression)) return;
@@ -106,6 +112,8 @@ if (!process.versions.electron) {
     }
     await new Promise(resolve=>win.webContents.once('did-finish-load',resolve));
     await until('!!document.querySelector(".empty")');
+    assert(await js('document.activeElement===$("search")'),'Sessions opens ready to search');
+    assert.equal(await js('$("sessionApps").textContent'),'');
     loaded=[a,b];
     const now=Date.now();
     const base={provider:'codex',app:'Codex',term:'iTerm.app',
@@ -119,6 +127,37 @@ if (!process.versions.electron) {
       text:'Updated the reply card and added coverage for switching terminals.',
       time:now-121000,durationMs:54000,stats:{files:4,tests:12}});
     await until('document.querySelectorAll("article").length===4');
+    assert.equal(await js('$("sessionApps").textContent'),'Claude Code · Codex');
+    assert.match(await js('$("compose").textContent'),/Send to Codex/);
+    await until('$("rows").textContent.includes("1:editor")');
+    await searchFor('editor Claude');
+    assert.equal(await js('document.querySelectorAll("article").length'),1);
+    assert.match(await js('document.querySelector("article[aria-current=true]").textContent'),/Atlas/);
+    assert(await key('r'),'Typing r in search must not open Review');
+    assert(await key('Enter',{isComposing:true}),'Ignore IME confirmation');
+    assert.equal(selected,undefined);
+    assert.equal(reviewed,undefined);
+    await key('Enter');
+    await until('$("info").textContent.includes("More than one")');
+    assert.equal(selected.target,'42');
+    assert.equal(reviewed,undefined,'Enter only jumps to the selected terminal');
+    await key('r',{ctrlKey:true});
+    await pause(60);
+    assert.equal(reviewed,sessions.snapshot().find(row=>row.project==='Atlas').id);
+    assert.equal(sent.length,0);
+    await key('Escape');
+    assert.equal(await js('$("search").value'),'');
+    assert.equal(await js('document.querySelectorAll("article").length'),4);
+    await key('ArrowDown');
+    assert.match(await js('document.querySelector("article[aria-current=true]").textContent'),/Atlas/);
+    await key('ArrowUp');
+    assert.match(await js('document.querySelector("article[aria-current=true]").textContent'),/Ringlet/);
+    await key('r');
+    await pause(60);
+    assert.equal(reviewed,sessions.latestAction(),'R opens Review on the selected card');
+    await js('document.querySelector("[data-filter=working]").click()');
+    assert.equal(await js('$("sessionApps").textContent'),'Codex');
+    await js('document.querySelector("[data-filter=all]").click()');
     const payload=JSON.stringify(await js('window.sessions.list()'));
     for (const key of [base.target,base.threadId,'private-ticket']) assert(!payload.includes(key));
     assert.match(await js('document.body.innerText'),/12 tests passed/);
@@ -134,8 +173,14 @@ if (!process.versions.electron) {
     const pin=()=>js('document.querySelector("article:has(.approval) [data-action=pin]").click()');
     await pin();
     await until('document.querySelector("article [data-action=pin]").getAttribute("aria-pressed")==="true"');
+    assert.match(await js('document.querySelector("article[aria-current=true]").textContent'),/Ringlet/,
+      'Live reordering keeps the same session selected');
     await js('document.querySelector("article [data-action=rename]").click()');
     await until('$("renameSession").open');
+    reviewed=undefined;
+    await key('r',{ctrlKey:true});
+    await pause(60);
+    assert.equal(reviewed,undefined,'Rename owns its keystrokes');
     await js('$("renameText").value="Handle search"');
     sessions.observe({...base,key:'b',kind:'activity',activity:'editing'});
     await until('document.querySelector("article:has(.working) .activity").textContent.includes("Editing files")');
@@ -156,6 +201,7 @@ if (!process.versions.electron) {
     assert.equal(selected.target,base.target);
     await js('const input=document.getElementById("search");input.value="Atlas";input.dispatchEvent(new Event("input"))');
     assert.equal(await js('document.querySelectorAll("article").length'),1);
+    assert.equal(await js('$("sessionApps").textContent'),'Claude Code');
     sessions.observe({...base,key:'c',provider:'claude',app:'Claude Code',kind:'done',time:now});
     await until('!!document.querySelector(".empty")');
     await js('document.getElementById("setup").click()');
@@ -164,7 +210,14 @@ if (!process.versions.electron) {
     assert(await js('!document.getElementById("compose").hidden'));
     await js('$("search").value="";$("search").dispatchEvent(new Event("input"));document.querySelector("[data-filter=all]").click();$("compose").click()');
     await until('document.querySelectorAll("[data-destination]").length===2');
+    assert.equal(await js('$("composeApp").textContent'),'');
     assert(await js('$("info").hidden'),'Opening a draft clears old terminal errors');
+    await js('document.querySelector("[data-destination]").click()');
+    await until('!$("selectedDestination").hidden && !$("composeText").readOnly');
+    assert.equal(await js('$("composeApp").textContent'),'Codex');
+    await js('$("changeDestination").click()');
+    await until('document.querySelectorAll("[data-destination]").length===2');
+    assert.equal(await js('$("composeApp").textContent'),'');
     await js('document.querySelector("[data-destination]").click()');
     await until('!$("selectedDestination").hidden && !$("composeText").readOnly');
     assert.match(await js('$("deliveryHint").textContent'),/active turn/);
@@ -315,26 +368,52 @@ if (!process.versions.electron) {
     dashboard.dispose();
     sessions.dispose();
     const fresh=createSessions({onChange:()=>again.refresh()});
-    const again=createDashboard({appearance,sessions:fresh,openCodex,onDiscover:fresh.discover});
+    let terminals=[],jumped;
+    const again=createDashboard({appearance,sessions:fresh,openCodex,onDiscover:fresh.discover,
+      discoverClaude:async()=>terminals,platform:'darwin',reveal:async route=>{jumped=route;return true;}});
     again.open();
     win=BrowserWindow.getAllWindows()[0];
     await new Promise(resolve=>win.webContents.once('did-finish-load',resolve));
     await until('document.querySelectorAll("article").length===2');
     assert.equal(await js('document.querySelectorAll("[data-action=jump],[data-action=review]").length'),0);
+    await key('Enter');
+    assert.equal(jumped,undefined);
+    assert(!await js('!!document.querySelector("dialog[open]")'));
+    terminals=[{id:'c2e80cf2-0d44-49b3-ab76-195e79b33fb5',pid:85123,cwd:'/private/Atlas',startedAt:now,status:'idle'}];
     offline=true;
     await js('$("refreshSessions").click()');
     await until('!!document.querySelector(".badge.disconnected") && !$("refreshSessions").disabled');
     assert(await js('!document.querySelector("[data-filter=check]").hidden'));
+    assert.equal(await js('$("sessionApps").textContent'),'Claude Code · Codex');
+    const claudeRow='document.querySelector("article:has(.idle)")';
+    assert.match(await js(claudeRow+'.textContent'),/Atlas.*Claude Code/);
+    assert.equal(await js(claudeRow+'.querySelector("[data-action=jump]").textContent'),'Terminal ↗');
+    assert(!await js(claudeRow+'.querySelector("[data-action=compose],[data-action=chat],[data-action=review]")'));
+    const publicData=JSON.stringify(await js('window.sessions.list()'));
+    for (const value of [terminals[0].id,terminals[0].cwd,'claudePid']) assert(!publicData.includes(value));
+    await js(claudeRow+'.querySelector("[data-action=jump]").click()');
+    await until(claudeRow+'.querySelector("[data-action=jump]:enabled")!==null');
+    assert.equal(jumped.claudePid,85123);
+    assert.equal(jumped.provider,'claude');
+    terminals[0].status='unknown';
     offline=false;
     await js('$("refreshSessions").click()');
     await until('!document.querySelector(".badge.disconnected") && !$("refreshSessions").disabled');
+    assert(await js('!!document.querySelector("article:has(.running)")'));
     await js('document.querySelector("[data-filter=idle]").click()');
     await until('document.querySelectorAll("article").length===1');
     assert.match(await js('$("rows").textContent'),/Quick replies/);
+    terminals=[];
     loaded=[a];
     await js('$("refreshSessions").click()');
     await until('!!document.querySelector(".empty")');
     assert.equal(fresh.snapshot().length,1);
+    await js('$("setup").focus()');
+    again.open();
+    await until('document.activeElement===$("search")');
+    const closed=new Promise(resolve=>win.once('closed',resolve));
+    await key('Escape');
+    await closed;
     again.dispose();
     fresh.dispose();
     console.log('Sessions passed. Filtering, privacy, reply routing, file selection, paste, recheck, drop and window release.');

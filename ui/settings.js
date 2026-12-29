@@ -72,11 +72,17 @@ function observed(seen) {
 function showConnection(connection) {
   const label={interactive:'Interactive',alerts:'Notifications only',offline:'Alerts offline'}[connection.state];
   pill($('online'),connection.needsReview?'Finish setup':label,!connection.needsReview && connection.state==='interactive'?'ok':'warn');
-  $('connection').textContent=connection.detail;
+  const providers=connection.providers || [];
+  const summary=providers.map(p=>p.app+' · '+p.label).join('  /  ');
+  $('connection').textContent=summary || connection.detail;
   $('alertConnection').textContent=connection.state==='offline'?'Alert listener offline. Restart Bindy to reconnect.':
-    connection.needsReview?'Some Codex hooks still need your permission.':
-    connection.state==='interactive'?'Listening for alerts. Live replies connected.':
-    'Listening for alerts. No active Codex reply connection.';
+    summary || 'Listening for alerts.';
+  for (const row of document.querySelectorAll('#providers article')) {
+    const status=providers.find(p=>p.provider===row.id);
+    const text=row.querySelector('.replyStatus');
+    text.hidden=!status;
+    if (status) pill(text,status.label,status.state==='interactive'?'ok':'warn');
+  }
 }
 function showUpdates(value) {
   if (!state || !value) return;
@@ -485,6 +491,7 @@ function whyShown(entry) {
 function delivery(entry) {
   const reasons={
     dnd:'Do Not Disturb was on.', muted:'This project was muted.',
+    session:'This session was muted.', completions:'Completion alerts were off.',
     focused:'You were in the originating terminal pane.',
     short:'The turn took less than '+entry.minimumSeconds+' seconds.'
   };
@@ -601,12 +608,21 @@ function showSounds(sounds) {
   }
   $('soundSummary').textContent=count?count+' enabled':'All muted';
 }
+function pauseSummary({dnd,until,showCompletions,muted,mutedSessions=[]}) {
+  if (dnd) return 'Do Not Disturb is on.';
+  if (until) return 'Snoozed until '+clock.format(until)+'.';
+  if (showCompletions===false) return 'Completion alerts are off.';
+  if (muted.length && mutedSessions.length) return 'Projects and sessions are muted.';
+  if (muted.length) return muted.length===1?'One project is muted.':muted.length+' projects are muted.';
+  if (mutedSessions.length) return mutedSessions.length===1?'One session is muted.':mutedSessions.length+' sessions are muted.';
+  return '';
+}
 function showNotifications(value) {
   notificationState=value;
-  const {dnd,until,muted,history}=value;
-  $('pausedSetup').hidden=!dnd && !until && !muted.length;
-  $('pausedSetup').textContent=(dnd?'Do Not Disturb is on.':until?'Snoozed until '+clock.format(until)+'.':
-    muted.length===1?'One project is muted.':muted.length+' projects are muted.')+' Open Notifications →';
+  const {dnd,until,muted,mutedSessions=[],history}=value;
+  const reason=pauseSummary(value);
+  $('pausedSetup').hidden=!reason;
+  $('pausedSetup').textContent=reason+' Open Notifications →';
   if ($('notifications').hidden) return;
   showTest();
   $('dnd').checked=dnd;
@@ -616,6 +632,8 @@ function showNotifications(value) {
     !value.quietFocused || value.remindSeconds===undefined;
   $('remindSeconds').value=value.remindSeconds ?? 0;
   $('timing').hidden=value.minimumSeconds===undefined;
+  $('showCompletions').checked=value.showCompletions!==false;
+  $('minimumSeconds').disabled=$('groupCompletions').disabled=!$('showCompletions').checked;
   $('minimumSeconds').value=value.minimumSeconds ?? 0;
   $('groupCompletions').checked=!!value.groupCompletions;
   showSounds(value.sounds);
@@ -636,11 +654,22 @@ function showNotifications(value) {
   const distinct=(name,id)=>names.get(name)===null ? name+' · '+id.slice(0,6) : name;
   $('muted').hidden=!muted.length;
   $('mutedTotal').textContent=muted.length;
-  updateRows($('mutedList'),muted,()=>{
+  function mutedRow() {
     const row=element('div','row','');
     row.append(element('b','name',''),element('button','mute',''));
     return row;
-  },(row,{name,id})=>setProject(row,id,distinct(name,id),true));
+  }
+  updateRows($('mutedList'),muted,mutedRow,(row,{name,id})=>setProject(row,id,distinct(name,id),true));
+  $('mutedSessions').hidden=!mutedSessions.length;
+  $('mutedSessionTotal').textContent=mutedSessions.length;
+  updateRows($('mutedSessionList'),mutedSessions,mutedRow,(row,{name,app,id})=>{
+    const label=[app,name,id.slice(0,6)].filter(Boolean).join(' · ');
+    row.querySelector('.name').textContent=label;
+    const button=row.querySelector('button');
+    button.textContent='Unmute';
+    button.setAttribute('aria-label','Unmute session '+label);
+    button.onclick=()=>updateNotifications({type:'unmuteSession',id});
+  });
   updateRows($('history'),history,historyRow,(row,entry)=>{
     const {project,projectId}=entry;
     const result=row.querySelector('.delivery');
@@ -673,7 +702,9 @@ async function updateNotifications(request) {
 for (const type of ['minimumSeconds','remindSeconds']) {
   $(type).onchange=()=>updateNotifications({type,value:Number($(type).value)});
 }
-$('groupCompletions').onchange=()=>updateNotifications({type:'groupCompletions',value:$('groupCompletions').checked});
+for (const type of ['showCompletions','groupCompletions']) {
+  $(type).onchange=()=>updateNotifications({type,value:$(type).checked});
+}
 $('dnd').onchange=()=>updateNotifications({type:'dnd',enabled:$('dnd').checked});
 $('quietFocused').onchange=()=>updateNotifications({type:'quietFocused',enabled:$('quietFocused').checked});
 $('notifications').onclick=e=>{

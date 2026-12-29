@@ -56,7 +56,7 @@ function frames(socket, handle) {
   socket.on('error', () => socket.destroy());
 }
 
-function createClaude({emit, onObserved, timeoutMs = budget}) {
+function createClaude({emit, onObserved, onUnavailable, timeoutMs = budget}) {
   const tickets = new Map(), sockets = new Set();
   const stopped = new Map();
   let server;
@@ -73,7 +73,8 @@ function createClaude({emit, onObserved, timeoutMs = budget}) {
     socket.setTimeout(handshake, () => socket.destroy());
     socket.on('close', () => {
       sockets.delete(socket);
-      if (rec) finish(rec,rec.sent ? 'Check delivery in Claude Code.' : 'Claude Code closed the request.');
+      if (rec && !rec.sent && Date.now()>=rec.expires) finish(rec,'Continue in Claude Code.','expired');
+      else if (rec) finish(rec,rec.sent ? 'Check delivery in Claude Code.' : 'Claude Code closed the request.');
     });
     frames(socket, frame => {
       if (rec) {
@@ -112,7 +113,7 @@ function createClaude({emit, onObserved, timeoutMs = budget}) {
       const ticket = randomUUID();
       rec = {ticket, socket, event, time, nonce, expires};
       tickets.set(ticket,rec);
-      rec.timer = setTimeout(()=>finish(rec,'Time expired. Continue in Claude Code.'),expires-now);
+      rec.timer = setTimeout(()=>finish(rec,'Continue in Claude Code.','expired'),expires-now);
       rec.timer.unref();
       socket.write(encode({nonce,ready:true}));
       onObserved?.(hint);
@@ -127,7 +128,7 @@ function createClaude({emit, onObserved, timeoutMs = budget}) {
         if (!file || server) return resolve(false);
         server = net.createServer(connected);
         server.maxConnections = 40;
-        server.on('error', () => { close(); resolve(false); });
+      server.on('error', () => { close(); resolve(false); onUnavailable?.(); });
         server.listen(file, () => {
           try {
             fs.chmodSync(file,0o600);
@@ -147,7 +148,7 @@ function createClaude({emit, onObserved, timeoutMs = budget}) {
       finish(rec,'Continue in the original terminal.');
       return {ok:true};
     }
-    if (!response(rec.event,input)) return {ok:false,error:'Select one of the displayed choices.'};
+    if (!response(rec.event,input)) return {ok:false,error:'Check your answer or continue in Claude Code. Sensitive text stays in the terminal.'};
     rec.sent = true;
     clearTimeout(rec.timer);
     rec.timer = setTimeout(()=>finish(rec,'No confirmation. Check Claude Code.'),handshake);
@@ -169,7 +170,7 @@ function createClaude({emit, onObserved, timeoutMs = budget}) {
     for (const entry of stopped.values()) clearTimeout(entry.timer);
     stopped.clear();
   }
-  return {listen,submit,close,has:ticket=>tickets.has(ticket)};
+  return {listen,submit,close,has:ticket=>tickets.has(ticket),get listening(){return !!server?.listening;}};
 }
 
 // Runs only in a flagged synchronous hook. The desktop returns a choice,

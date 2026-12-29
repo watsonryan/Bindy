@@ -127,10 +127,10 @@ select { background:var(--input); color:var(--ink); border:1px solid var(--borde
 #notifications button:hover { background:var(--action); color:white }
 #paused { background:var(--selected); padding-block:7px }
 #paused small { margin:0 }
-#mutedList { max-height:142px; overflow:auto }
-#mutedList .row { padding-block:8px }
+#mutedList,#mutedSessionList { max-height:142px; overflow:auto }
+#mutedList .row,#mutedSessionList .row { padding-block:8px }
 .name { overflow-wrap:anywhere; unicode-bidi:plaintext }
-#total,#mutedTotal { letter-spacing:0; font-weight:450 }
+#total,#mutedTotal,#mutedSessionTotal { letter-spacing:0; font-weight:450 }
 .hint { color:var(--muted); font-size:12px; margin:1px 0 9px }
 #empty { padding:25px 20px; text-align:center }
 #history { list-style:none; padding:0; margin:0 }

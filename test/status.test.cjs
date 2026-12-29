@@ -5,7 +5,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
-const { findCli, getStatus } = require('../src/status.cjs');
+const { findCli, getStatus, replyStatus } = require('../src/status.cjs');
+
+test('Codex links and the Claude listener report independent reply readiness', () => {
+  const config={configured:'installed',interactive:true};
+  const state={online:true,codex:config,claude:config,active:0,claudeReady:true};
+  const statuses=overrides=>replyStatus({...state,...overrides}).map(p=>[p.provider,p.state]);
+  assert.deepEqual(statuses({}),[['codex','alerts'],['claude','interactive']]);
+  assert.deepEqual(statuses({active:2,claudeReady:false}),[['codex','interactive'],['claude','offline']]);
+  assert.deepEqual(statuses({active:2,alertsOnly:true}),[['codex','alerts'],['claude','alerts']]);
+  assert.deepEqual(statuses({codex:{configured:'absent'}}),[['claude','interactive']]);
+  assert.deepEqual(statuses({claude:{configured:'installed',interactive:false}}),[['codex','alerts'],['claude','alerts']]);
+  assert.deepEqual(statuses({active:2,online:false}),[['codex','offline'],['claude','offline']]);
+  assert.deepEqual(statuses({active:1,claude:{...config,disabled:true}}),[['codex','interactive'],['claude','offline']]);
+});
 
 function fixture(t) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "Bindy's status ")));

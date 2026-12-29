@@ -3,9 +3,9 @@
 // connection for each explicit action. Listing never resumes a chat, subscribes
 // to its events, or creates a thread.
 const { createHash, createHmac, randomBytes, randomUUID } = require('node:crypto');
-const {withClient,loaded,unavailable}=require('./codex-client.cjs');
+const {provider,withClient,loaded,unavailable}=require('./codex-client.cjs');
 const { isTerminalThread } = require('./live.cjs');
-const { projectInfo, clean } = require('./events.cjs');
+const { agentName, projectInfo, clean } = require('./events.cjs');
 const { safeText } = require('./decisions.cjs');
 const { readConversation } = require('./conversation.cjs');
 const { workspaceChanges, workspacePatch } = require('./workspace.cjs');
@@ -28,8 +28,8 @@ async function metadata(call,threadId) {
 
 function describe(id,thread) {
   const label=safeText(thread.name)?clean(thread.name,100):'';
-  return {id,identity:threadIdentity(thread.id),ref:thread.id.slice(-8),label:label || 'Untitled chat',
-    project:projectInfo(thread.cwd).project || 'Codex',mode:thread.status.type==='idle'?'idle':'working'};
+  return {id,app:agentName(provider),identity:threadIdentity(thread.id),ref:thread.id.slice(-8),label:label || 'Untitled chat',
+    project:projectInfo(thread.cwd).project,mode:thread.status.type==='idle'?'idle':'working'};
 }
 
 async function inspect(call,id,threadId) {
@@ -53,7 +53,7 @@ function createComposer({openCodex,attachments,sessionTarget=()=>null,rpcMs=5000
   function resolve(id) {
     if (choices.has(id)) return choices.get(id);
     const route=sessionTarget(id);
-    if (route?.provider==='codex') return route.threadId;
+    if (route?.provider===provider) return route.threadId;
   }
   // Stable digest for main-process storage only. Renderer IDs stay ephemeral.
   function draftKey(id) {
@@ -105,7 +105,7 @@ function createComposer({openCodex,attachments,sessionTarget=()=>null,rpcMs=5000
     if (request && Object.hasOwn(request,'workspace')) return workspace(request);
     const {id,turnId}=request || {};
     const threadId=typeof id==='string' && resolve(id);
-    const missing={error:'This Codex chat is unavailable. Check the original terminal.'};
+    const missing={error:'This chat is unavailable. Check the original terminal.'};
     const current=viewer={id,threadId,stream:randomUUID()};
     const valid=()=>!disposed && viewer===current && resolve(id)===threadId;
     if (disposed || !threadId || (turnId!=null && (typeof turnId!=='string' || !turnId))) return missing;

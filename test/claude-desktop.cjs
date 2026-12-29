@@ -34,6 +34,9 @@ if (!process.versions.electron) {
   if (process.platform === 'darwin') app.setActivationPolicy('prohibited');
   globalShortcut.register = () => true;
   globalShortcut.unregister = () => {};
+  // Keep the end-to-end expiry check short while exercising the actual timer.
+  const claude=require('../src/claude.cjs'), create=claude.createClaude;
+  claude.createClaude=options=>create({...options,timeoutMs:2800});
   // Keep all system controls and tray icons out of this hidden window test.
   let notifications;
   require('../src/controls.cjs').controls = opts => (notifications=opts.notifications, {
@@ -81,6 +84,8 @@ if (!process.versions.electron) {
     const shown = selector => waitFor(()=>exec('!!document.querySelector('+
       JSON.stringify(selector)+')?.getClientRects().length'),selector);
     const click = selector => exec('document.querySelector('+JSON.stringify(selector)+').click()');
+    const key = key=>exec('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{bubbles:true,cancelable:true,key:'+JSON.stringify(key)+'}))');
+    const quiet = ()=>waitFor(()=>exec('compact && !notices.length'),'quiet reply');
     const receipt = label => waitFor(()=>exec("document.querySelector('#noticeTitle').textContent==="+
       JSON.stringify(label)),label);
     win.webContents.once('did-finish-load',async()=>{
@@ -89,19 +94,67 @@ if (!process.versions.electron) {
         await waitFor(()=>exec("document.querySelector('#bubble').hidden && innerWidth===154"),'ready clip');
         const base = {session_id:'fixture-mission',cwd:path.join(home,'mission'),permission_mode:'default'};
         const questions = [{question:'Which reference frame?',header:'Frame',multiSelect:false,
-          options:[{label:'ICRF',description:'Inertial'},{label:'ITRF',description:'Earth fixed'}]}];
-        const question = hook({...base,hook_event_name:'PreToolUse',tool_name:'AskUserQuestion',
+          options:[{label:'ICRF',description:'Inertial'},{label:'ITRF',description:'Earth fixed'},
+            {label:'ENU',description:'Local horizon'},{label:'RTN',description:'Orbital'}]}];
+        const question = hook({...base,permission_mode:'auto',hook_event_name:'PreToolUse',tool_name:'AskUserQuestion',
           tool_use_id:'fixture-call',tool_input:{questions}});
         await shown('.choiceOption');
+        assert.deepEqual(await exec("Array.from(document.querySelectorAll('.providerState'),p=>[p.textContent,p.dataset.state])"),
+          [['Claude Code','interactive']]);
+        assert.deepEqual(await exec("Array.from(document.querySelectorAll('.choiceOption b'), b=>b.textContent)"),
+          ['ICRF','ITRF','ENU','RTN']);
         assert(await exec("document.querySelector('#route').textContent.includes('Claude Code')"));
-        assert(await exec("document.querySelector('#origin').hidden && !document.querySelector('.answerText')"));
+        assert(await exec("document.querySelector('#origin').hidden && document.querySelector('.answerText').hidden"));
+        assert.match(await exec("document.querySelector('.expires').textContent"),/\d+s left/);
         assert(await exec("document.querySelector('#replySubmit').disabled"));
-        await exec("document.querySelectorAll('.choiceOption')[1].click()");
+        await key('ArrowDown');
+        assert(await exec("document.activeElement===document.querySelector('.choiceOption') && $('replySubmit').disabled"));
+        await key('2');
+        assert(await exec("document.querySelectorAll('.choiceOption')[1].getAttribute('aria-pressed')==='true'"));
         assert(question.pending(),'selecting a choice must not submit');
         await click('#replySubmit');
         assert.deepEqual(await question.read(),{hookSpecificOutput:{hookEventName:'PreToolUse',
           permissionDecision:'allow',updatedInput:{questions,answers:{'Which reference frame?':'ITRF'}}}});
-        await receipt('Reply sent to hook.');
+        await quiet();
+
+        const batch=[{...questions[0],multiSelect:true},{...questions[0],question:'Which epoch?'}];
+        const askBatch = id=>hook({...base,hook_event_name:'PreToolUse',tool_name:'AskUserQuestion',
+          tool_use_id:id,tool_input:{questions:batch}});
+        const next=askBatch('mixed');
+        await shown('.choiceOption');
+        await key('1');
+        await click('.customAnswer');
+        await exec("document.querySelectorAll('.choiceOption')[1].click()");
+        assert.deepEqual(await exec("Array.from(document.querySelectorAll('.choiceOption[aria-pressed=true] b'),b=>b.textContent)"),['ITRF']);
+        await click('.customAnswer');
+        await click('.customAnswer');
+        assert.equal(await exec("document.querySelector('.choiceOption[aria-pressed=true] b').textContent"),'ITRF');
+        await exec("document.querySelectorAll('.choiceOption')[1].click();document.querySelector('.choiceOption').focus()");
+        await key('1');
+        await key('3');
+        assert(await exec("document.querySelectorAll('.choiceOption[aria-pressed=true]').length===2 && $('replySubmit').disabled"));
+        await exec("document.querySelectorAll('.customAnswer')[1].click()");
+        await key('2');
+        await exec("document.activeElement.value='J2000'; document.activeElement.dispatchEvent(new Event('input'))");
+        assert(next.pending());
+        await click('#replySubmit');
+        assert.deepEqual((await next.read()).hookSpecificOutput.updatedInput.answers,
+          {'Which reference frame?':'ICRF, ENU','Which epoch?':'J2000'});
+        await quiet();
+
+        const timed=askBatch('timed');
+        await shown('.choiceOption');
+        await waitFor(()=>exec("shown?.expired"),'terminal fallback after expiry');
+        assert.equal(await timed.read(),null);
+        assert(await exec("!$('replySubmit') && $('route').textContent.includes('expired')"));
+        await click('#dismiss');
+
+        const unsupported=hook({...base,hook_event_name:'PreToolUse',tool_name:'AskUserQuestion',
+          tool_use_id:'unsupported',tool_input:{questions,answers:{}}});
+        assert.equal(await unsupported.read(),null);
+        await waitFor(()=>exec("shown?.reviewIssue==='unsupported'"),'reason on passive preview');
+        assert(await exec("!$('replySubmit') && $('route').textContent.includes('request format')"));
+        await click('#dismiss');
 
         const command='printf fixture-only';
         for (const [selector,behavior] of [['#approveOnce','allow'],['#declineOnce','deny'],['#useTerminal',null]]) {

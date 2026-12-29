@@ -1,6 +1,7 @@
 'use strict';
 const { randomUUID } = require('node:crypto');
-const { clean, normalize } = require('./events.cjs');
+const { agentName, clean, normalize } = require('./events.cjs');
+const { id:claudeId } = require('./claude-actions.cjs');
 const { isTerminalThread } = require('./live.cjs');
 const { safeText } = require('./decisions.cjs');
 const { createSessionPrefs, sessionKey, validAlias } = require('./session-prefs.cjs');
@@ -86,13 +87,68 @@ function createSessions({dir, privateMode=false, alertsOnly=false, onChange=()=>
       rows.delete(candidates[0].id);
     }
     const digest=e.digest??sessionKey(e);
-    const row = {id:randomUUID(),key:e.key,digest,provider:e.provider,app:e.provider==='codex'?'Codex':'Claude Code',
+    const row = {id:randomUUID(),key:e.key,digest,provider:e.provider,app:agentName(e.provider),
       project:'',label:'',alias:'',pinned:false,...prefs?.get(digest),lastEvent:0,
       text:'',status:'unknown',live:new Map(),pastTurns:new Set(),updatedAt:0};
     rows.set(row.id,row);
     return row;
   }
   if (prefs) for (const saved of prefs.entries()) allocate(saved).status='saved';
+  // Keep the registry PID separate from hook data so a scan can refresh
+  // terminal navigation without replacing a live request or its ticket.
+  function discoverClaude(entries) {
+    if (disposed || privateMode || alertsOnly || (entries!==undefined && !Array.isArray(entries))) return;
+    const loaded=new Map(), time=now();
+    for (const entry of entries??[]) {
+      if (!claudeId(entry?.id) || !Number.isSafeInteger(entry.pid) || entry.pid<=0) continue;
+      const hint=normalize('claude',{hook_event_name:'UserPromptSubmit',session_id:entry.id,cwd:entry.cwd},{},time);
+      if (!hint.projectId) continue;
+      loaded.set(sessionKey(hint),{hint,entry});
+    }
+    let dirty=false;
+    for (const row of rows.values()) {
+      if (!row.claudeProcess || loaded.has(row.digest)) continue;
+      if (!entries) {
+        if (row.discovered && !row.monitor) {
+          row.monitor='disconnected';
+          dirty=true;
+        }
+        continue;
+      }
+      delete row.claudeProcess;
+      dirty=true;
+      if (!row.discovered) continue;
+      clearTimeout(row.timer);
+      if (row.pinned || row.alias) {
+        Object.assign(row,{status:'saved',discovered:false,route:undefined,monitor:undefined,stale:false,
+          confirmedAt:undefined,updatedAt:0,project:''});
+      } else rows.delete(row.id);
+    }
+    for (const [digest,{hint,entry}] of loaded) {
+      let row=[...rows.values()].find(r=>r.digest===digest);
+      if (!row) {
+        if (rows.size>=limit) continue;
+        row=allocate(hint);
+        row.discovered=true;
+      }
+      const {projectId,project,key}=hint;
+      if (row.claudeProcess?.pid!==entry.pid || row.claudeProcess.projectId!==projectId) {
+        row.claudeProcess={pid:entry.pid,projectId};
+        dirty=true;
+      }
+      if (!row.discovered && row.status!=='saved') continue;
+      const status=['working','idle'].includes(entry.status)?entry.status:'running';
+      const stamp=[entry.updatedAt,entry.startedAt].find(t=>Number.isSafeInteger(t) && t>0 && t<=time);
+      const updatedAt=Math.max(row.updatedAt,stamp || 0) || time;
+      row.confirmedAt=status==='working'?time:undefined;
+      if (row.status===status && row.updatedAt===updatedAt && row.route?.projectId===projectId && !row.monitor) continue;
+      Object.assign(row,{key,discovered:true,project:preview(project,42),status,updatedAt,
+        monitor:undefined,stale:false,route:{term:'',provider:'claude',key,projectId}});
+      schedule(row);
+      dirty=true;
+    }
+    if (dirty) onChange();
+  }
   // A successful snapshot of loaded terminal metadata is only a hint. It
   // supplies no pane, active turn, request or permission to answer one.
   function discover(threads) {
@@ -256,6 +312,7 @@ function createSessions({dir, privateMode=false, alertsOnly=false, onChange=()=>
           text:!privateMode && e.kind === 'question' ? preview(e.text,160) : ''};
         if (e.ticket) {
           row.passive = null;
+          if (e.provider==='claude' && Number.isSafeInteger(e.expires)) request.expires=e.expires;
           row.live.set(e.ticket,{...request,ticket:e.ticket});
         } else row.passive = request;
       }
@@ -271,7 +328,7 @@ function createSessions({dir, privateMode=false, alertsOnly=false, onChange=()=>
       const working=status==='working';
       const health=request?undefined:row.monitor ?? (row.stale?'abandoned':
         working && now()>=updatedAt+quietMs?'stalled':undefined);
-      return {id,app,project,label:alias || row.label,alias,pinned,status,health,startedAt,
+      return {id,app,project,label:alias || row.label,alias,pinned,status,health,startedAt,expires:request?.expires,
         updatedAt:status==='saved'?undefined:request?.time??updatedAt,durationMs,
         stale:!!row.stale,quietAt:working?updatedAt+quietMs:undefined,
         activity:working&&!privateMode?row.activity:undefined,
@@ -292,7 +349,7 @@ function createSessions({dir, privateMode=false, alertsOnly=false, onChange=()=>
     const error=prefs?.save(row,alias,pinned);
     if (error) return {error};
     Object.assign(row,{alias,pinned});
-    if (!alias && !pinned && (row.status==='saved' || (row.discovered && !row.route.threadId)))
+    if (!alias && !pinned && (row.status==='saved' || (row.discovered && !row.route.threadId && !row.claudeProcess)))
       rows.delete(row.id);
     onChange();
     return {ok:true};
@@ -301,7 +358,19 @@ function createSessions({dir, privateMode=false, alertsOnly=false, onChange=()=>
     const row = find(id);
     if (!row?.route) return;
     const request = action(row);
-    return {...(request?.route ?? row.route),ticket:request?.ticket};
+    const route={...(request?.route ?? row.route),ticket:request?.ticket};
+    if (row.claudeProcess && row.claudeProcess.projectId===route.projectId)
+      route.claudePid=row.claudeProcess.pid;
+    return route;
+  }
+  // A recovered thread has no pane ID. Two chats in the same folder
+  // cannot be distinguished by the foreground process's directory.
+  function sharesProject({provider,projectId,threadId}) {
+    for (const {route} of rows.values()) {
+      if (route?.provider===provider && route.projectId===projectId &&
+          route.threadId && route.threadId!==threadId) return true;
+    }
+    return false;
   }
   function latestAction() {
     let latest, time = -1;
@@ -329,7 +398,7 @@ function createSessions({dir, privateMode=false, alertsOnly=false, onChange=()=>
     for (const row of rows.values()) clearTimeout(row.timer);
     rows.clear();
   }
-  return {observe,discover,snapshot,target,latestAction,pending,dismiss,dispose,edit,canRename:!privateMode};
+  return {observe,discover,discoverClaude,snapshot,target,sharesProject,latestAction,pending,dismiss,dispose,edit,canRename:!privateMode};
 }
 
 module.exports = { createSessions, summary };

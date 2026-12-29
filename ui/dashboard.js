@@ -1,13 +1,13 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const api=window.sessions;
-const labels={working:'Working',approval:'Approval',question:'Question',done:'Finished',failed:'Failed',idle:'Idle',unknown:'Unknown',
+const labels={working:'Working',running:'Open',approval:'Approval',question:'Question',done:'Finished',failed:'Failed',idle:'Idle',unknown:'Unknown',
   saved:'Saved',stalled:'Possibly stalled',abandoned:'Possibly abandoned',disconnected:'Monitor offline',unavailable:'Not listed'};
-const category={working:'working',approval:'waiting',question:'waiting',done:'finished',failed:'finished',idle:'idle',unknown:'unknown',saved:'saved'};
+const category={working:'working',running:'running',approval:'waiting',question:'waiting',done:'finished',failed:'finished',idle:'idle',unknown:'unknown',saved:'saved'};
 const groupFor=row=>row.health?'check':category[row.status];
-const order=['waiting','check','working','finished','idle','unknown','saved'];
-const groups={waiting:'Needs you',check:'Check sessions',working:'Working',finished:'Finished',idle:'Idle',unknown:'Unknown',saved:'Saved'};
-let rows=[],filter='all',info='',clocks=[],privateMode=false,renaming;
+const order=['waiting','check','working','running','finished','idle','unknown','saved'];
+const groups={waiting:'Needs you',check:'Check sessions',working:'Working',running:'Open terminals',finished:'Finished',idle:'Idle',unknown:'Unknown',saved:'Saved'};
+let rows=[],filter='all',info='',clocks=[],privateMode=false,renaming,activeId,messageProvider;
 function el(tag,name,text) {
   const node=document.createElement(tag);
   if (name) node.className=name;
@@ -30,16 +30,18 @@ function updateTime() {
     const age=now-row.updatedAt;
     const running=row.status==='working';
     const parts=[];
-    if (row.health==='disconnected') parts.push('Last update '+elapsed(age)+' ago · Check the Codex app server');
-    else if (row.health==='unavailable') parts.push('Missing from the Codex list · Check terminal');
+    if (row.expires) parts.push(row.expires>now?Math.ceil((row.expires-now)/1000)+'s left to reply':'Continue in terminal');
+    else if (row.health==='disconnected') parts.push('Last update '+elapsed(age)+' ago · Check the '+row.app+' connection');
+    else if (row.health==='unavailable') parts.push('Missing from the '+row.app+' list · Check terminal');
     else if (row.health) parts.push('No update for '+elapsed(age)+' · Check terminal');
+    else if (row.status==='running') parts.push('Activity unknown');
     else {
       if (running && row.startedAt!=null) parts.push(elapsed(now-row.startedAt)+' elapsed');
       const ago=age<5000?'just now':elapsed(age)+' ago';
       parts.push((running?row.activity||'Activity':row.status==='question'||row.status==='approval'?'Requested':'Updated')+' '+ago);
     }
     clock.textContent=parts.join(' · ');
-    clock.classList.toggle('quiet',!!row.health);
+    clock.classList.toggle('quiet',!!row.health || row.expires-now<=10000);
     clock.title=new Date(row.updatedAt).toLocaleString();
   }
 }
@@ -102,16 +104,37 @@ function action(text,type,id) {
   };
   return button;
 }
-function render() {
+const searchBox=$('search');
+function selectRow(article,scroll=false) {
+  const previous=$('rows').querySelector('[aria-current]');
+  if (previous!==article) previous?.removeAttribute('aria-current');
+  activeId=article?.dataset.id;
+  article?.setAttribute('aria-current','true');
+  if (scroll) article?.scrollIntoView({block:'nearest'});
+  const announcement=article?.getAttribute('aria-label') || '';
+  if ($('switchSelection').textContent!==announcement) $('switchSelection').textContent=announcement;
+}
+function focusSearch() {
+  searchBox.focus();
+  searchBox.select();
+}
+function render(reset=false) {
   const focus=document.activeElement;
   const selected=focus.closest('article')?.dataset.id;
-  const term=$('search').value.trim().toLowerCase();
-  const list=rows.filter(row=>[row.app,row.project,row.label,row.ref].join(' ').toLowerCase().includes(term));
+  const terms=searchBox.value.toLowerCase().trim().split(/\s+/);
+  const list=rows.filter(row=>{
+    const fields=[row.app,row.project,row.label,row.ref,row.tmuxLabel].join(' ').toLowerCase();
+    return terms.every(term=>fields.includes(term));
+  });
   const visible=list.filter(row=>filter==='all'||groupFor(row)===filter);
+  $('escapeHint').textContent=searchBox.value?'Clear':'Close';
+  $('composeLabel').textContent=messageProvider && visible.some(row=>row.app!==messageProvider) ?
+    'Send to '+messageProvider : 'Send to session';
+  $('sessionApps').textContent=[...new Set(visible.map(row=>row.app).filter(Boolean))].sort().join(' · ');
   const count=key=>key==='all'?list.length:list.filter(r=>groupFor(r)===key).length;
   for (const b of document.querySelectorAll('nav button')) {
     const key=b.dataset.filter;
-    if (['idle','check','saved'].includes(key)) b.hidden=filter!==key && !rows.some(r=>groupFor(r)===key);
+    if (['idle','running','check','saved'].includes(key)) b.hidden=filter!==key && !rows.some(r=>groupFor(r)===key);
     b.dataset.name??=b.textContent;
     b.textContent=b.dataset.name+'  '+count(b.dataset.filter);
     b.setAttribute('aria-pressed',String(b.dataset.filter===filter));
@@ -123,10 +146,10 @@ function render() {
   if (!visible.length) {
     const empty=el('div','empty');
     empty.append(el('strong',null,rows.length?'No matching sessions':'Waiting for your first session'),
-      el('span',null,rows.length?'Try another filter or search.':'Run a prompt in Codex or Claude Code. Sessions appear here when Bindy receives an event.'));
+      el('span',null,rows.length?'Try another filter or search.':'Run a prompt in your terminal. Sessions appear here when Bindy receives an event.'));
     host.append(empty);
   }
-  let group;
+  let group,current;
   for (const row of visible) {
     if (groupFor(row)!==group) {
       group=groupFor(row);
@@ -135,6 +158,8 @@ function render() {
     const waiting=group==='waiting';
     const article=el('article',waiting?'waiting':row.health?'check':'');
     article.dataset.id=row.id;
+    article.tabIndex=-1;
+    if (!reset && row.id===activeId) current=article;
     const body=el('div','details'),top=el('div','top'),meta=el('div','meta');
     const title=el('strong',null,row.alias||row.project||row.app);
     title.title=title.textContent;
@@ -146,7 +171,9 @@ function render() {
     if (!privateMode) top.append(action('Rename','rename',row.id));
     const clock=el('div','activity');
     clocks.push({clock,row});
-    const parts=[(row.project||row.alias)&&row.app,row.alias?row.project:row.label,row.ref||(!row.label && row.id.slice(0,6))];
+    const parts=[(row.project||row.alias)&&row.app,row.alias?row.project:row.label,
+      row.tmuxLabel,row.ref||(!row.label && !row.tmuxLabel && row.id.slice(0,6))];
+    article.setAttribute('aria-label',[title.textContent,...parts,labels[badge]].filter(Boolean).join(' · '));
     if (category[row.status]==='finished' && row.durationMs!=null) parts.push(elapsed(row.durationMs));
     if (row.stats?.files!=null) parts.push(row.stats.files+(row.stats.files===1?' file':' files')+' changed');
     if (row.stats?.tests!=null) parts.push(row.stats.tests+(row.stats.tests===1?' test':' tests')+' passed');
@@ -157,13 +184,17 @@ function render() {
     if (waiting) buttons.append(action('Review','review',row.id));
     if (row.canChat) buttons.append(action('Open chat','chat',row.id),action('Changes','changes',row.id));
     if (row.composable) buttons.append(action(row.hasDraft?'Resume draft':'Message','compose',row.id));
-    if (row.terminal) buttons.append(action(row.terminal+' ↗','jump',row.id));
+    if (row.terminal) buttons.append(action((!row.term && row.terminal==='tmux pane' ? 'Find in tmux' : row.terminal)+' ↗','jump',row.id));
     article.append(body);
     if (buttons.childElementCount) article.append(buttons);
     host.append(article);
-    if (row.id===selected) for (const b of article.querySelectorAll('button'))
-      if (b.dataset.action===focus.dataset.action) b.focus({preventScroll:true});
+    if (row.id===selected) {
+      const control=Array.from(article.querySelectorAll('button')).find(b=>b.dataset.action===focus.dataset.action);
+      (control || article).focus({preventScroll:true});
+    }
   }
+  selectRow(current || host.querySelector('article'),reset || !!selected);
+  if (selected && document.activeElement===document.body) searchBox.focus();
   updateTime();
 }
 function openRequested({id,view,turnId}) {
@@ -173,6 +204,7 @@ function receive(data) {
   rows=data.rows.sort((a,b)=>order.indexOf(groupFor(a))-order.indexOf(groupFor(b)) ||
     Number(b.pinned)-Number(a.pinned));
   privateMode=!!data.privateMode;
+  messageProvider=data.composeApp;
   $('refreshSessions').hidden=!data.canDiscover;
   const {theme,accent}=data.appearance;
   Object.assign(document.documentElement.dataset,{theme,accent});
@@ -180,10 +212,11 @@ function receive(data) {
   composer.update(data);
   render();
   if (data.conversationRequest) openRequested(data.conversationRequest);
+  else if (data.focusSearch && !document.querySelector('dialog[open]')) focusSearch();
 }
 for (const button of document.querySelectorAll('nav button')) button.onclick=()=>{
   filter=button.dataset.filter;
-  render();
+  render(true);
 };
 $('setup').onclick=()=>api.setup();
 $('refreshSessions').onclick=async()=>{
@@ -192,15 +225,57 @@ $('refreshSessions').onclick=async()=>{
   button.textContent='Refreshing…';
   try {
     const ok=await api.refresh();
-    message(ok?'':'Couldn’t refresh Codex sessions. Check the local app server.');
+    message(ok?'':'Some sessions couldn’t be refreshed. Showing the latest available information.');
   } finally {
     button.disabled=false;
     button.textContent='Refresh';
   }
 };
-$('search').oninput=render;
+searchBox.oninput=()=>render(true);
+document.addEventListener('focusin',e=>{
+  const article=e.target.closest('article');
+  if (article && $('rows').contains(article)) selectRow(article);
+  $('reviewKey').textContent=article?'R':'Ctrl+R';
+});
 document.onkeydown=e=>{
-  if (e.key==='Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]') && !$('search').value) api.close();
+  if (e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey || document.querySelector('dialog[open]')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='f') {
+    e.preventDefault();
+    return focusSearch();
+  }
+  if (e.metaKey) return;
+  if (e.key==='Escape' && !e.ctrlKey) {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (!searchBox.value) return api.close();
+    searchBox.value='';
+    focusSearch();
+    return render(true);
+  }
+  const article=e.target.closest?.('article');
+  if (e.target!==searchBox && !article) return;
+  const current=$('rows').querySelector('[aria-current]');
+  if (!current) return;
+  if (!e.ctrlKey && (e.key==='ArrowUp' || e.key==='ArrowDown')) {
+    e.preventDefault();
+    const items=Array.from($('rows').querySelectorAll('article'));
+    const next=items[items.indexOf(current)+(e.key==='ArrowUp'?-1:1)];
+    if (next) {
+      selectRow(next,true);
+      next.focus({preventScroll:true});
+    } else if (e.key==='ArrowUp') focusSearch();
+    return;
+  }
+  // Enter on a focused button retains its native behavior. From the
+  // switcher it can only jump, including on an approval or question.
+  const jump=e.key==='Enter' && !e.ctrlKey && (e.target===searchBox || e.target===article);
+  const review=e.key.toLowerCase()==='r' && (e.ctrlKey || article);
+  if (!jump && !review) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  const button=current.querySelector(jump?'[data-action=jump]':'[data-action=review]');
+  if (button) button.click();
+  else message(jump?'There’s no terminal link for this session.':'No request is waiting in this session.');
 };
 api.conversationRequested?.(openRequested);
 api.changed(receive);
