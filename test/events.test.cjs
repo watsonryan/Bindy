@@ -143,6 +143,24 @@ test('Stop recognizes trailing questions as guesses and ordinary completions as 
   assert.equal(normalize('codex', { hook_event_name: 'Unrelated' }, {}), null);
 });
 
+test('Stop previews keep paragraph and list boundaries through the bounded notification pipe',()=>{
+  for (const provider of ['codex','claude']) {
+    const raw={...common,hook_event_name:'Stop',
+      last_assistant_message:'\x1b[32m**Friendly**\x1b[0m   enabled.\r\n\r\n\r\n- One\r\n- Two\u202e\x00.'};
+    const bytes=packet(normalize(provider,raw,{}));
+    assert.equal(bytes.indexOf(10),bytes.length-1);
+    assert.equal(validate(JSON.parse(bytes)).text,'**Friendly** enabled.\n\n- One\n- Two .');
+    assert.equal(normalize(provider,raw,{BINDY_PRIVATE:'1'}).text,'');
+    const long=packet(normalize(provider,{...raw,last_assistant_message:'- **Friendly**\n- '+'🙂'.repeat(300)},{}));
+    assert(long.length<=512);
+    const {text}=validate(JSON.parse(long));
+    assert(text.length<=208 && text.isWellFormed() && text.endsWith('…'));
+    assert(text.startsWith('- **Friendly**\n- '));
+    assert.equal(normalize(provider,{...approval,tool_input:{description:'A\nB'}},{}).text,'A B');
+  }
+  assert.equal(normalize('api',{kind:'done',text:'A\nB'},{}).text,'A B');
+});
+
 test('Unicode payloads fit a single 512-byte FIFO write and are valid after truncation', () => {
   for (const text of ['☃'.repeat(220), '😀'.repeat(130), 'ü' + '😀'.repeat(110)]) {
     const e = normalize('api', { kind:'done', text }, {});

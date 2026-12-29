@@ -100,7 +100,7 @@ function* localReferences(text) {
 
 // A deliberately small Markdown subset. Never parse reply HTML, create
 // active URLs, load external images or evaluate code.
-function renderReply(element,text,fileNode) {
+function renderReply(element,text,fileNode,{preview=false}={}) {
   const create=tag=>element.ownerDocument.createElement(tag);
   element.classList.add('reply');
   // An agent may return whole logs or pathological punctuation. Keep the full
@@ -117,7 +117,7 @@ function renderReply(element,text,fileNode) {
     // Leave active-content commands as source. KaTeX trust remains disabled
     // independently, including for commands produced by macro expansion.
     const active=/\\(?:href|url|includegraphics|html(?:Class|Id|Style|Data))\b/.test(tex);
-    if (tex && !active && tex.length<=8192 && tex.length<=remaining && count<128) {
+    if (!preview && tex && !active && tex.length<=8192 && tex.length<=remaining && count<128) {
       remaining-=tex.length;
       count++;
       function typeset(engine) {
@@ -147,6 +147,19 @@ function renderReply(element,text,fileNode) {
     // Keep unfinished emphasis as text. Distinct markers can nest, so the
     // maximum stack depth is bounded by the number of supported markers.
     const frames=[{parts:[]}];
+    // Notification text can be clipped by either the character or byte cap.
+    // Only the final fragment of a clipped preview can close implicitly.
+    const clipped=preview && source.endsWith('…');
+    function closeEmphasis() {
+      const {marker,parts}=frames.pop();
+      const formatted=create(tags[marker]);
+      if (marker.length===3) {
+        const emphasis=create('em');
+        emphasis.append(...parts);
+        formatted.append(emphasis);
+      } else formatted.append(...parts);
+      frames.at(-1).parts.push(formatted);
+    }
     let cursor=0,match;
     while ((match=token.exec(source))) {
       const [,escaped,label,url]=match;
@@ -177,11 +190,11 @@ function renderReply(element,text,fileNode) {
       }
       if (marker[0]==='`') {
         const close=codeEnds.get(at);
-        if (close!==undefined) {
+        if (close!==undefined || clipped) {
           const code=create('code');
           code.textContent=source.slice(end,close);
           parts.push(code);
-          cursor=token.lastIndex=close+marker.length;
+          cursor=token.lastIndex=close===undefined?source.length:close+marker.length;
         } else parts.push(marker);
         continue;
       }
@@ -191,20 +204,14 @@ function renderReply(element,text,fileNode) {
           (marker[0]==='*' && /\d/.test(before) && /\d/.test(after))) {
         parts.push(marker);
       } else if (frame.marker===marker && before.trim()) {
-        frames.pop();
-        const formatted=create(tag);
-        if (marker.length===3) {
-          const emphasis=create('em');
-          emphasis.append(...parts);
-          formatted.append(emphasis);
-        } else formatted.append(...parts);
-        frames.at(-1).parts.push(formatted);
+        closeEmphasis();
       } else if (after.trim() && !frames.some(f=>f.marker===marker)) {
         frames.push({marker,parts:[]});
       } else parts.push(marker);
     }
     frames.at(-1).parts.push(source.slice(cursor));
     while (frames.length>1) {
+      if (clipped) { closeEmphasis(); continue; }
       const frame=frames.pop();
       frames.at(-1).parts.push(frame.marker,...frame.parts);
     }

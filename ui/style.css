@@ -183,6 +183,10 @@ body.demo {
 #notice[data-kind="done"] #noticeType { color:var(--success) }
 #widget[data-mood="alert"] #notice[data-kind="done"] #noticeType { color:var(--danger) }
 #noticeText { line-height:1.42; font-size:16px; user-select:text; overflow-wrap:anywhere; max-height:140px; overflow:auto; margin:10px 0 0 }
+#noticeText.reply { max-height:10em; scrollbar-width:thin }
+#noticeText.reply p { font-size:inherit }
+#noticeText.reply :is(ul,ol) { padding-inline-start:1.4em }
+#noticeText.reply > * + * { margin-top:.4em }
 #route { margin-top:13px; color:var(--muted); font-size:13px }
 .notice-buttons { margin-top:17px; justify-content:flex-start; flex-wrap:wrap; font-size:12.5px; font-weight:600 }
 .notice-buttons button { padding:7px 9px; border-radius:8px; border:1px solid var(--border) }

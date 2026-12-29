@@ -147,6 +147,17 @@ function badge() {
   if (!$('alertList').hidden) drawList();
   review.update();
 }
+function assistantPreview(n) {
+  return n.text && !n.action && !n.receipt && (n.provider==='codex' || n.provider==='claude') &&
+    (n.kind==='done' || (n.kind==='question' && n.guessed));
+}
+function inboxText(n) {
+  if (!assistantPreview(n)) return n.text;
+  const node=el('div');
+  renderReply(node,n.text,undefined,{preview:true});
+  return Array.from(node.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,pre,blockquote,th,td,:scope > .reply-math-source'),
+    item=>item.textContent).join(' · ') || node.textContent;
+}
 function drawList() {
   const rows = $('alertRows');
   // Reuse rows when other sessions update so keyboard focus stays on the
@@ -163,7 +174,7 @@ function drawList() {
     const status = n.error || n.uncertain ? 'Check delivery' : n.sending ? 'Sending…' :
       draft ? 'Draft' : n.ticket ? 'Reply here' : n.receipt ? 'Update' : 'Terminal only';
     const detail = n.receipt || n.action?.command || n.action?.questions?.[0]?.question ||
-      n.action?.title || n.text || n.project;
+      n.action?.title || inboxText(n) || n.project;
     row.classList.toggle('issue', !!(n.error || n.uncertain));
     row.replaceChildren(el('b',null,destination(n)), el('small',null,status),
       el('span',null,[n.app, noticeType(n), detail].filter(Boolean).join(' · ')));
@@ -270,8 +281,14 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   };
   $('noticeTitle').textContent = n.app + (n.failed ? ' hit an error.' : done ? ' finished a turn.' : question ?
     (n.guessed ? ' may have a question.' : ' has a question.') : ' needs your approval.');
-  $('noticeText').textContent = n.text || '';
-  $('noticeText').hidden = !n.text;
+  const body=$('noticeText');
+  if (!grouped && assistantPreview(n)) renderReply(body,n.text,undefined,{preview:true});
+  else {
+    body.classList.remove('reply');
+    body.textContent=n.text || '';
+  }
+  body.scrollTop=0;
+  body.hidden=!n.text;
   $('route').textContent = 'Terminal only · ' + (done ? 'See the full reply in the original session.' : terminalReason(n));
   if (done && summary(n)) $('route').textContent=summary(n);
   $('seeSessions').hidden=!ui?.dashboard || !done || !!n.receipt;

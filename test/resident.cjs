@@ -165,6 +165,27 @@ if (!process.versions.electron) {
         await exec("$('dismiss').click()");
         await waitFor(collapsed);
         console.log('Grouped completions, metrics and failure alert passed.');
+        notify('codex',{session_id:'formatted',hook_event_name:'Stop',last_assistant_message:
+          'Running with **Friendly** and **Hide when idle** enabled.\n\n- **Questions** — curious lean\n- **Approvals** — review `git status`'});
+        await expectNotice('done','Running with Friendly');
+        assert.deepEqual(await exec("Array.from($('noticeText').querySelectorAll('strong'),s=>s.textContent)"),
+          ['Friendly','Hide when idle','Questions','Approvals']);
+        assert.equal(await exec("$('noticeText').querySelectorAll('li').length"),2);
+        assert.equal(await exec("$('noticeText').querySelector('code').textContent"),'git status');
+        assert(await exec("getComputedStyle($('noticeText').querySelector('p')).fontSize===getComputedStyle($('noticeText').querySelector('li')).fontSize"));
+        await exec("$('inbox').click()");
+        await waitFor("!$('alertList').hidden");
+        assert.match(await exec("$('alertRows').firstElementChild.textContent"),/enabled\. · Questions — curious lean · Approvals — review git status/);
+        await exec("$('alertRows').firstElementChild.click()");
+        await expectNotice('done','Running with Friendly');
+        await exec("$('dismiss').click()");
+        await waitFor(collapsed);
+        notify('claude',{session_id:'literal',hook_event_name:'PermissionRequest',tool_name:'Bash',
+          tool_input:{description:'Keep **exact** text'}});
+        await expectNotice('approval','Keep **exact** text');
+        assert(await exec("!$('noticeText').querySelector('strong,li,code')"));
+        await exec("$('dismiss').click()");
+        await waitFor(collapsed);
         const question = {hook_event_name:'PreToolUse', tool_name:'functions.request_user_input_async',
           tool_use_id:'fixture-call', tool_input:{questions:[{title:'Which frame?'}]}};
         notify('codex', question);

@@ -37,6 +37,25 @@ test('Quick ask renders bold, italics, line breaks and inline code',()=>{
   renderReply(root,'New **answer**');
   assert.equal(root.textContent,'New answer');
 });
+test('clipped notification formatting stays local to the preview and loads no files or math',t=>{
+  const root=new Element('div');
+  const original=globalThis.katex;
+  t.after(()=>{if(original===undefined) delete globalThis.katex;else globalThis.katex=original;});
+  let loads=0;
+  globalThis.katex={render(){loads++;}};
+  const message='**Friendly** and **Hide when idle** enabled.\n\n- **Questions** — `hello`\n- **Approvals…';
+  renderReply(root,message,undefined,{preview:true});
+  assert.deepEqual(root.all('strong').map(n=>n.textContent),['Friendly','Hide when idle','Questions','Approvals…']);
+  assert.equal(root.all('li').length,2);
+  assert.equal(root.all('code')[0].textContent,'hello');
+  assert(!root.textContent.includes('**'));
+  assert.equal(render('**Approvals…').textContent,'**Approvals…');
+  renderReply(root,'$x_i$ <b>literal</b> ![X](local.png) [Docs](https://example.com) `cut…',undefined,{preview:true});
+  assert.equal(loads,0);
+  assert(root.textContent.includes('<b>literal</b>'));
+  assert.equal(root.all('code')[0].textContent,'cut…');
+  for(const tag of ['a','button','img','b','script']) assert.equal(root.all(tag).length,0);
+});
 test('code fences preserve literals and indentation even without a closing fence',()=>{
   for(const fence of ['```','~~~']) {
     const code='  **bold**\n- [url](https://example.com)\n<img src=x>';

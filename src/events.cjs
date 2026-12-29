@@ -16,11 +16,18 @@ function digest(fields, length) {
 function callDigest(key, kind, id) {
   return digest([key, kind, id], 12);
 }
-function clean(value, max) {
+function clean(value, max, keepLines=false) {
   if (typeof value !== 'string') return '';
-  const s = stripVTControlCharacters(value).replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, ' ')
-    .replace(/\s+/g, ' ').trim().toWellFormed();
+  const plain = stripVTControlCharacters(value).replace(/\r\n?/g,'\n')
+    .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, ' ');
+  const s = (keepLines ? plain.replace(/[^\S\n]+/g,' ').replace(/ ?\n ?/g,'\n').replace(/\n{3,}/g,'\n\n')
+    : plain.replace(/\s+/g,' ')).trim().toWellFormed();
   return s.length > max ? s.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '') + '…' : s;
+}
+// JSON escapes line breaks inside the single bounded FIFO frame. Keep only
+// assistant completions multiline, including when revalidating that frame.
+function noticeText(provider,kind,text) {
+  return clean(text,208,kind==='done' && (provider==='codex' || provider==='claude'));
 }
 // A folder name is useful for display, but not unique. Hash a lexical path
 // without touching the filesystem or sending its parent directories.
@@ -127,7 +134,7 @@ function normalize(provider, e, env = process.env, time = Date.now()) {
   const key = digest([provider, app, id || (tab ? [group, tab] : group)], 10);
   const hidden = env.BINDY_PRIVATE === '1';
   if (hidden) delete route.target;
-  const event = { provider, app, kind, ...(hidden ? {project:''} : info), key, text:hidden ? '' : clean(text, 208),
+  const event = { provider, app, kind, ...(hidden ? {project:''} : info), key, text:hidden ? '' : noticeText(provider,kind,text),
     guessed, time, ...route };
   if (provider === 'claude' && e.hook_event_name === 'StopFailure') event.failed = true;
   // PermissionRequest often omits a call ID. A turn ID can span several
@@ -152,7 +159,7 @@ function normalize(provider, e, env = process.env, time = Date.now()) {
 function validate(x) {
   if (!x || !kinds.includes(x.kind) || typeof x.key !== 'string' || !/^[a-f0-9]{10}$/.test(x.key)) return null;
   const event = { app: clean(x.app,22) || 'Agent', kind:x.kind, project:clean(x.project,42), key:x.key,
-    guessed:x.guessed === true, text:clean(x.text,208),
+    guessed:x.guessed === true, text:noticeText(x.provider,x.kind,x.text),
     term:typeof x.term === 'string' && Object.hasOwn(terminals,x.term) ? x.term : '' };
   if (['codex', 'claude', 'api'].includes(x.provider)) event.provider = x.provider;
   if (event.provider === 'claude' && event.kind === 'done' && x.failed === true) event.failed = true;
