@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-F4Ss4jTC4uT2QqZfrLLqqX/uLSqwdHUlWAk/kC7Gga4=' 'sha256-/ALr/PcnjNGqvya2wjWPiUgW9sZxmS4v/L1AiG0BWlE=' 'sha256-1f122fuB9IYAhgU4cwkeDe4iwFkZZMQlKDJFOmCNNE0=' 'sha256-RupmQ5vOtjeo2YcXfnxvPPmv2sXTLfO8kVMpHNtLX+Y=' 'sha256-YkE8ZniieW8n13b2Dj1ZbSQhtrURsmrlM0FaHznvijU=' 'sha256-gQ9yE0cqM7o7O8HEgYLpnBb7stgSae2mjlMumCmbyFU=' 'sha256-usQtzAeLjw29LN7/DF1ge4FdSf8OCeZc4zIE8aCT5gE=' 'sha256-vFY997CjrgdESxoyjaatX18h1dwkuYJiV0/RCtQLf5k=' 'sha256-SVIDtafwd7jIKgUoUMUucuKIdFZz2TN+/tDpl6puV9Y=' 'sha256-m6Hlkn7kyV6bA66ua04lTlMUYGd3aFnGFT3T7BEoAsI='; style-src 'sha256-S6VkpB+YilLGND+IDZsM0kQXr5OwiNxJ1erA91m9G2I=' 'sha256-RBb38MTEZyPSHSAb3iuM4lN8oEjQCYEfefybZ4IIzWA=' 'sha256-5cF0zWPTZaEzSNLQkeALHNGqt/hIH3xcnM9O4kIJ5vQ=' 'sha256-SEGz3iCkeTtqf2ThpcF9CMS+eCp6V7TVXa0v5t/TpWM=' 'sha256-K9FRPE2c05hgrwRPJho4nPJtpI600LBciKjphQvidbs=' 'sha256-1QFaew2yUWr1d+nFV+zv7gYbbyUShztsY3FNbsjHPCA='; font-src data:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oeWNyMiZAjPjvqFKsNYzEYoiWY9aNVr2kFTCptwjNys=' 'sha256-Th9K58Dm157SJk6oNldTDT0vUZ4+X/hFmN1mcVqMMK0=' 'sha256-1f122fuB9IYAhgU4cwkeDe4iwFkZZMQlKDJFOmCNNE0=' 'sha256-RupmQ5vOtjeo2YcXfnxvPPmv2sXTLfO8kVMpHNtLX+Y=' 'sha256-YkE8ZniieW8n13b2Dj1ZbSQhtrURsmrlM0FaHznvijU=' 'sha256-MS5EA2S4lmLdzTOeAAeq6hjfTiZnFsg/Ws5srnpWtHk=' 'sha256-usQtzAeLjw29LN7/DF1ge4FdSf8OCeZc4zIE8aCT5gE=' 'sha256-vFY997CjrgdESxoyjaatX18h1dwkuYJiV0/RCtQLf5k=' 'sha256-SVIDtafwd7jIKgUoUMUucuKIdFZz2TN+/tDpl6puV9Y=' 'sha256-d+ykacce7Tgx9UvrCPNOOI0OgN5nPjMYFcIV5/YQ2fI='; style-src 'sha256-S6VkpB+YilLGND+IDZsM0kQXr5OwiNxJ1erA91m9G2I=' 'sha256-C9yYuOcqciWG7t8KzDvfpp9oJGS8DLZoz4JjNfTxp9A=' 'sha256-5cF0zWPTZaEzSNLQkeALHNGqt/hIH3xcnM9O4kIJ5vQ=' 'sha256-F1Tdv7gVTOTDBdHXNuDk/tTMGLIWcA5g/w+b9DsqP9w=' 'sha256-K9FRPE2c05hgrwRPJho4nPJtpI600LBciKjphQvidbs=' 'sha256-1QFaew2yUWr1d+nFV+zv7gYbbyUShztsY3FNbsjHPCA='; font-src data:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>Try Bindy · A desktop paperclip for Codex and Claude Code</title>
   <meta name="description" content="Try scripted terminal questions, command reviews and Quick ask right in the browser.">
   <link rel="icon" href="icon.png">
@@ -230,6 +230,10 @@ body.demo {
 #notice[data-kind="done"] #noticeType { color:var(--success) }
 #widget[data-mood="alert"] #notice[data-kind="done"] #noticeType { color:var(--danger) }
 #noticeText { line-height:1.42; font-size:16px; user-select:text; overflow-wrap:anywhere; max-height:140px; overflow:auto; margin:10px 0 0 }
+#noticeText.reply { max-height:10em; scrollbar-width:thin }
+#noticeText.reply p { font-size:inherit }
+#noticeText.reply :is(ul,ol) { padding-inline-start:1.4em }
+#noticeText.reply > * + * { margin-top:.4em }
 #route { margin-top:13px; color:var(--muted); font-size:13px }
 .notice-buttons { margin-top:17px; justify-content:flex-start; flex-wrap:wrap; font-size:12.5px; font-weight:600 }
 .notice-buttons button { padding:7px 9px; border-radius:8px; border:1px solid var(--border) }
@@ -241,7 +245,6 @@ body.demo {
 .preview-actions { justify-content:space-between; gap:5px; flex-wrap:wrap }
 .preview-actions button { flex:1; padding:7px; white-space:nowrap }
 .preview-actions button.selected { background:var(--gold-bg); color:var(--gold) }
-#widget[data-mood="alert"] #eyes { animation:none }
 #widget.small[data-pending="true"] #ping { display:block }
 @media (max-width:400px) {
   .preview-actions button { font-size:11.5px; padding-inline:4px }
@@ -451,9 +454,13 @@ body.demo { gap:22px; flex-direction:row; align-items:center; padding:28px 18px;
   <style>/* Finite performances. The resting clip has no active gesture animations.
    SVG display attributes also keep props out of the standalone app icon. */
 #buddy {
-  --beat: 4s ease-in-out both;
+  --beat: var(--gesture-time,4s) ease-in-out both;
   --story: 5.8s ease-in-out both;
+  --tilt:-14deg;
+  --kick:10deg;
+  --squish:.82;
 }
+:root[data-personality=chaotic] #buddy { --tilt:-22deg; --kick:17deg; --squish:.74 }
 #buddy :is(.prop,#floorShadow) { transform-box:fill-box; transform-origin:center }
 #buddy :is(#shoe,#finger,#cap) { transform-box:view-box }
 #buddy #pose { transform-origin:80px 84px }
@@ -463,6 +470,12 @@ body.demo { gap:22px; flex-direction:row; align-items:center; padding:28px 18px;
 #buddy #shoe { transform-origin:102px 142px }
 #buddy #finger { transform-origin:121px 98px }
 #buddy #cap { transform-origin:83px 37px }
+#buddy #peering { transform-origin:80px 54px }
+#buddy #rightEye { transform-origin:100px 60px }
+
+/* A waiting question keeps an inviting expression after the motion ends. */
+#widget:not(.small):has(#notice[data-kind=question]:not([hidden])) #oops { display:none }
+#widget:not(.small):has(#notice[data-kind=question]:not([hidden])) #smile { display:inline }
 
 /* Only one pose owns the body at a time. Keep the original status icons. */
 #widget #buddy[data-gesture] #body { transform:none; animation-duration:0s; animation-iteration-count:1 }
@@ -471,6 +484,30 @@ body.demo { gap:22px; flex-direction:row; align-items:center; padding:28px 18px;
 :root[data-still=true] #buddy #coil { display:inline !important }
 
 @media (prefers-reduced-motion:no-preference) {
+  #buddy[data-gesture=curious] #pose { animation:listen var(--beat) }
+  #buddy[data-gesture=curious] #iris { animation:spotQuestion var(--beat) }
+  #buddy[data-gesture=curious] #spectacles { animation:perk var(--beat) }
+  #buddy[data-gesture=curious] #curiousBrow { display:inline; animation:arch var(--beat) }
+  #buddy[data-gesture=curious] #mouth { animation:grin var(--beat) }
+  #buddy[data-gesture=curious] #floorShadow { animation:shiftShadow var(--beat) }
+
+  #buddy[data-gesture=inspect] #pose { animation:consider var(--beat) }
+  #buddy[data-gesture=inspect] #spectacles { animation:lowerRims var(--beat) }
+  #buddy[data-gesture=inspect] #peering { display:inline; animation:overRims var(--beat) }
+  #buddy[data-gesture=inspect] #reflections { display:inline; animation:overRims var(--beat) }
+  #buddy[data-gesture=inspect] #reading { animation:readAcross var(--beat) }
+  #buddy[data-gesture=inspect] :is(#iris,#mouth) { animation:behindRims var(--beat) }
+
+  #buddy[data-gesture=proud] #pose { animation:springUp var(--beat) }
+  #buddy[data-gesture=proud] #floorShadow { animation:springShadow var(--beat) }
+  #buddy[data-gesture=proud] #spectacles { animation:catchUp var(--beat) }
+  #buddy[data-gesture=wink] #pose { animation:tip var(--beat) }
+  #buddy[data-gesture=proud] { --wink-delay:calc(var(--gesture-time) * .48) }
+  #buddy:is([data-gesture=wink],[data-gesture=proud]) #rightEye { animation:wink 880ms ease-in-out var(--wink-delay,0ms) both }
+  #buddy:is([data-gesture=wink],[data-gesture=proud]) #winkLid { display:inline; animation:winkLid 880ms ease-in-out var(--wink-delay,0ms) both }
+  #buddy:is([data-gesture=wink],[data-gesture=proud]) #twinkle { display:inline; animation:twinkle 880ms ease-out var(--wink-delay,0ms) both }
+  #buddy:is([data-gesture=wink],[data-gesture=proud]) #mouth { animation:grin var(--beat) }
+
   #buddy[data-gesture="adjust"] #spectacles { animation:nudge var(--beat) }
   #buddy[data-gesture="adjust"] #finger { display:inline; animation:push var(--beat) }
   #buddy[data-gesture="adjust"] #iris { animation:lookDown var(--beat) }
@@ -515,8 +552,11 @@ body.demo { gap:22px; flex-direction:row; align-items:center; padding:28px 18px;
   #buddy[data-gesture="dance"] #mouth { animation:grin var(--beat) }
 
   #buddy[data-gesture="slip"] #spectacles { animation:slip var(--beat) }
+  #widget #buddy[data-gesture="slip"] #mouth :is(#smile,#think) { display:none }
+  #widget #buddy[data-gesture="slip"] #mouth #oops { display:inline }
   #buddy[data-gesture="slip"] #mouth { animation:gasp var(--beat) }
-  #buddy[data-gesture="slip"] #iris { animation:lookDown var(--beat) }
+  #buddy[data-gesture="slip"] #pose { animation:doubleTake var(--beat) }
+  #buddy[data-gesture="slip"] #iris { animation:startledLook var(--beat) }
   #buddy[data-gesture="slip"] #brows { display:inline; animation:worried var(--beat) }
 
   #buddy[data-gesture="watch"] #clock { display:inline; animation:checkTime var(--beat) }
@@ -550,6 +590,116 @@ body.demo { gap:22px; flex-direction:row; align-items:center; padding:28px 18px;
   #buddy[data-gesture="night"] #lids { display:inline; animation:shutEyes var(--beat) }
   #buddy[data-gesture="night"] #mouth { animation:yawnFace var(--beat) }
   #buddy[data-gesture="night"] #yawn { display:inline; animation:yawn var(--beat) }
+}
+
+/* Eyes lead. The wire catches up, then the lenses settle independently. */
+@keyframes spotQuestion {
+  0%,100% { transform:none }
+  7%,31% { transform:translate(-3px,-2px) }
+  42%,70% { transform:translate(2px,-2px) }
+  79% { transform:translateY(1px) }
+}
+@keyframes listen {
+  0%,5%,100% { transform:none }
+  13% { transform:translateY(5px) rotate(5deg) scale(1.06,.92) }
+  26% { transform:translate(-12px,-2px) rotate(var(--tilt)) scale(.97) }
+  37% { transform:translate(-8px,1px) rotate(-8deg) }
+  49%,72% { transform:translateX(-10px) rotate(var(--tilt)) }
+  90% { transform:rotate(3deg) }
+}
+@keyframes shiftShadow {
+  0%,100% { transform:none }
+  26%,72% { transform:translateX(6px) scaleX(.85) }
+}
+@keyframes perk {
+  0%,10%,100% { transform:none }
+  17% { transform:translateY(4px) }
+  31% { transform:translateY(-5px) scale(1.13) rotate(-4deg) }
+  44%,70% { transform:translateY(-2px) scale(1.06) }
+  90% { transform:translateY(2px) }
+}
+@keyframes arch {
+  0%,8%,90%,100% { opacity:0; transform:translateY(5px) }
+  24%,57% { opacity:1; transform:translateY(-10px) rotate(-9deg) }
+  70% { opacity:1; transform:translateY(-4px) }
+}
+@keyframes consider {
+  0%,100% { transform:none }
+  12% { transform:rotate(4deg) translateY(3px) }
+  28%,66% { transform:translate(-5px,1px) rotate(calc(var(--tilt) * .6)) }
+  83% { transform:rotate(-2deg) }
+}
+@keyframes lowerRims {
+  0%,5%,100% { transform:none }
+  20% { transform:translateY(20px) rotate(4deg) }
+  29%,70% { transform:translateY(16px) }
+  87% { transform:translateY(-3px) }
+}
+@keyframes behindRims {
+  0%,8%,86%,100% { opacity:1 }
+  14%,77% { opacity:0 }
+}
+@keyframes overRims {
+  0%,10%,84%,100% { opacity:0; transform:scaleY(.1) }
+  19%,74% { opacity:1; transform:none }
+}
+@keyframes readAcross {
+  0%,20%,54%,100% { transform:translate(-2px,-1px) }
+  35%,49%,68%,80% { transform:translate(2px,-1px) }
+}
+/* The bottom of the loop stays planted through the dip and the landing. */
+@keyframes springUp {
+  0%,100% { transform:none }
+  11% { transform:translateY(calc((1 - var(--squish)) * 64px)) scale(1.12,var(--squish)) }
+  26% { transform:translate(3px,-10px) rotate(var(--tilt)) scale(.92) }
+  39% { transform:translateY(8px) rotate(4deg) scale(1.1,.88) }
+  49% { transform:translateY(-4px) rotate(var(--kick)) scale(.96) }
+  58% { transform:translateY(3px) scale(1.04,.95) }
+  69%,80% { transform:rotate(-7deg) }
+}
+@keyframes springShadow {
+  0%,39%,58%,100% { transform:none; opacity:.19 }
+  11% { transform:scaleX(1.15); opacity:.25 }
+  26% { transform:scaleX(.55); opacity:.08 }
+  49% { transform:scaleX(.8); opacity:.13 }
+}
+@keyframes catchUp {
+  0%,10%,60%,100% { transform:none }
+  18% { transform:translateY(7px) rotate(4deg) }
+  33% { transform:translateY(-7px) rotate(-6deg) }
+  43% { transform:translateY(5px) rotate(3deg) }
+  53% { transform:translateY(-3px) }
+}
+@keyframes tip {
+  0%,100% { transform:none }
+  13% { transform:rotate(-4deg) }
+  31%,51% { transform:rotate(var(--kick)) translateY(2px) }
+  74% { transform:rotate(-3deg) }
+}
+@keyframes wink {
+  0%,16%,62%,100% { transform:none; opacity:1 }
+  28%,48% { transform:scaleY(.05); opacity:0 }
+}
+@keyframes winkLid {
+  0%,24%,54%,100% { opacity:0 }
+  28%,48% { opacity:1 }
+}
+@keyframes twinkle {
+  0%,24%,90%,100% { opacity:0; transform:scale(.1) rotate(-35deg) }
+  44% { opacity:1; transform:translate(2px,-5px) scale(1.1) }
+  63% { opacity:1; transform:translate(2px,-7px) scale(.76) rotate(15deg) }
+}
+@keyframes doubleTake {
+  0%,100% { transform:none }
+  9% { transform:translate(6px,-3px) rotate(var(--kick)) scale(.96) }
+  18% { transform:translate(-3px,2px) rotate(-6deg) }
+  31% { transform:translate(4px,-2px) rotate(var(--kick)) scale(.97) }
+  47%,73% { transform:translateY(4px) rotate(-4deg) scaleY(.94) }
+}
+@keyframes startledLook {
+  0%,100% { transform:none }
+  7%,25% { transform:translate(-3px,-2px) }
+  40%,70% { transform:translateY(3px) }
 }
 
 /* A finger nudges the right rim, first up, then back into place. */
@@ -947,6 +1097,8 @@ SOFTWARE.
         <option value="professional">Professional</option><option value="friendly" selected>Friendly</option><option value="chaotic">Chaotic</option>
       </select>
       <select id="demoGesture" aria-label="Reaction">
+        <option value="curious">Curious tilt</option><option value="proud">Spring and wink</option>
+        <option value="inspect">Peer over glasses</option><option value="wink">Wink</option>
         <option value="dance">Victory dance</option><option value="adjust">Adjust glasses</option>
         <option value="sleep">Power nap</option><option value="suspicious">Look around</option>
         <option value="unwind">Unwind</option><option value="clean">Clean glasses</option>
@@ -998,7 +1150,7 @@ SOFTWARE.
             <span id="noticeWhere"></span>
           </div>
           <h1 id="noticeTitle"></h1>
-          <p id="noticeText"></p>
+          <div id="noticeText"></div>
           <div id="route"></div>
           <div id="decisionArea" hidden></div>
           <div id="terminalHelp" role="status"></div>
@@ -1113,12 +1265,30 @@ SOFTWARE.
                     <path d="M41 59l13-4M109 57l9-2M75 59Q80 54 85 59" stroke-width="6.5"/>
                     <path d="M75 59Q80 54 85 59" stroke="var(--frames)" stroke-width="3"/>
                     <use href="#lens" x="60" y="60"/><use href="#lens" x="100" y="60"/>
+                    <g id="reflections" class="prop" display="none" stroke="white" stroke-width="2.5">
+                      <g fill="#9dc9e4" stroke="none">
+                        <circle cx="60" cy="60" r="12"/><circle cx="100" cy="60" r="12"/>
+                      </g>
+                      <path d="M52 63l10-11m-6 15 4-4m32 0 10-11m-6 15 4-4"/>
+                    </g>
                     <g id="eyes">
-                      <g id="iris"><use href="#pupil" x="60" y="60"/><use href="#pupil" x="100" y="60"/></g>
+                      <g id="iris"><use id="leftEye" href="#pupil" x="60" y="60"/><use id="rightEye" href="#pupil" x="100" y="60"/></g>
+                      <path class="prop" display="none" id="winkLid" d="M92 62Q99 54 108 61" stroke-width="3.6"/>
                     </g>
                     <path class="prop" display="none" id="lids" d="M52 59q8 9 16 0m24 0q8 9 16 0" stroke-width="3.6"/>
                     <path class="prop" display="none" id="brows" d="M48 36q10-3 20 2m22 1q9-8 20-6" stroke-width="4"/>
                   </g>
+                  <g id="peering" class="prop" display="none">
+                    <path d="M50 34q7-6 17-3m24 1q10-4 18 2M75 98h10" stroke-width="3.5"/>
+                    <g fill="#fffef1" stroke-width="2.5">
+                      <ellipse cx="60" cy="48" rx="9.5" ry="10"/><ellipse cx="100" cy="48" rx="9.5" ry="10"/>
+                    </g>
+                    <g id="reading" fill="#17192d" stroke="none">
+                      <ellipse cx="60" cy="48" rx="4" ry="6"/><ellipse cx="100" cy="48" rx="4" ry="6"/>
+                      <g fill="white"><circle cx="59" cy="45" r="1.5"/><circle cx="99" cy="45" r="1.5"/></g>
+                    </g>
+                  </g>
+                  <path id="curiousBrow" class="prop" display="none" d="M47 36q8-9 20-4" stroke-width="4.5"/>
                   <g id="mouth">
                     <path id="smile" d="M72 82q7 10 15 0" stroke-width="3.6"/>
                     <path id="oops" d="M74 85q6-5 12-1" stroke-width="3.5"/>
@@ -1181,6 +1351,9 @@ SOFTWARE.
             <use href="#glint" x="31" y="45"/><use href="#glint" x="129" y="72"/>
           </g>
           <path id="surprise" class="prop" display="none" d="M26 27l8 9M38 13l4 14M14 42l12 3" stroke-width="4.5"/>
+          <g id="twinkle" class="prop" display="none">
+            <use href="#glint" x="134" y="71"/><use href="#glint" transform="translate(143 58) scale(.5)"/>
+          </g>
           <g id="rush" class="prop" display="none">
             <path d="M12 60h14m-17 9h20m103-17h14m-16 10h20" stroke="#fffef1" stroke-width="6"/>
             <path d="M12 60h14m-17 9h20m103-17h14m-16 10h20"/>
@@ -1229,8 +1402,11 @@ SOFTWARE.
 // A local clock, a few counters and canned lines. Never put terminal output
 // into a quip, treat it as markup or send it to another provider.
 const minute=60000;
-const gestures=['adjust','sleep','suspicious','unwind','clean','peek','dance','slip',
+const gestures=['curious','proud','inspect','wink','adjust','sleep','suspicious','unwind','clean','peek','dance','slip',
   'watch','tap','scramble','sweat','lean','night'];
+function gestureDuration(name) {
+  return ({curious:1950,proud:1850,inspect:2200,wink:1150,slip:2300,sleep:5800,unwind:5800})[name] || 4000;
+}
 function late(time) {
   const hour=new Date(time).getHours();
   return hour>=22 || hour<5;
@@ -1238,7 +1414,7 @@ function late(time) {
 function chooseIdle(mode,last,time,roll) {
   if (mode==='professional') return '';
   const rare=mode==='chaotic'?8:3;
-  const choices=[['night',late(time)?18:0],['adjust',33],['suspicious',26],['clean',18],
+  const choices=[['night',late(time)?18:0],['wink',24],['adjust',22],['suspicious',20],['clean',18],
     ['peek',12],['sleep',rare+2],['unwind',rare]].filter(([n,w])=>n!==last && w);
   let value=roll*choices.reduce((sum,[,weight])=>sum+weight,0);
   for (const [name,weight] of choices) if ((value-=weight)<0) return name;
@@ -1248,17 +1424,20 @@ function chooseReaction(event,time) {
   if (event.silenced || event.receipt || event.uncertain || event.kind==='closed') return '';
   if (event.kind==='question' || event.kind==='approval') {
     if (event.count>1) return 'scramble';
-    return event.kind==='approval'?'tap':'adjust';
+    return event.kind==='approval'?'inspect':'curious';
   }
   if (event.kind!=='done') return '';
-  const text=event.text?.trim().replace(/^\*\*([^*]+)\*\*/, '$1') || '';
-  if (event.failed || /^(?:the )?(?:build|compilation|tests?) failed\b/i.test(text)) return 'slip';
-  // Only react to an explicit success. Never infer it from a turn ending.
-  const failure=/\b(?:failed|failures?|errors?|except|not all|failing)\b/i.test(text);
-  if (!failure && (/^all (?:\d+ )?tests? (?:passed|pass)\b/i.test(text) ||
-      (event.stats?.tests>0 && !/^(?:if|when|unless|once|after|only)\b/i.test(text)))) return 'dance';
+  if (event.failed) return 'slip';
+  const text=event.text?.trim().replace(/^\*\*([^*]+)\*\*/, '$1')
+    .replace(/\b(?:0|no|zero) (?:failed|failures?|errors?)\b/gi,'') || '';
+  // A positive test count can be followed by failures in the same report.
+  if (/^(?:if|when|unless|once|after|only)\b/i.test(text)) return 'adjust';
+  if (/^(?:the )?(?:build|compilation|tests?) failed\b/i.test(text) ||
+      /\b(?:not all (?:\d+ )?tests? pass(?:ed)?|[1-9]\d* (?:tests? )?(?:failed|failures?|errors?))\b/i.test(text)) return 'slip';
+  if (/\b(?:failed|failures?|errors?|except|not all|failing)\b/i.test(text)) return 'adjust';
+  if (/^all (?:\d+ )?tests? (?:passed|pass)\b/i.test(text) || event.stats?.tests>0) return 'dance';
   if (event.durationMs>=10*minute) return 'sweat';
-  return late(time)?'night':'adjust';
+  return late(time)?'night':'proud';
 }
 function asideFor(name,event,time,roll) {
   const pick=lines=>lines[Math.floor(roll*lines.length)];
@@ -1278,7 +1457,7 @@ function asideFor(name,event,time,roll) {
         'I think I pulled a wire.';
     case 'dance':
       return pick(['I’ve been practicing this dance.','My little wire heart is racing.','I’d clap if I could.']);
-    case 'adjust':
+    case 'proud':
       return event.kind==='done'?pick(['Good news. The computer has finished thinking.',
         'I supervised the entire thing.','That’s one for the scrapbook.']):'';
     default: return '';
@@ -1306,13 +1485,19 @@ function createPersonality({draw,now=Date.now,random=Math.random,schedule=setTim
   function stop() {
     interact();
     cancel(watchTimer);
-    cancel(idleTimer);
+    cancelIdle();
     clearGesture();
   }
-  function idle() {
+  function cancelIdle() {
     cancel(idleTimer);
-    if (!folded || !ready() || active || work.length || quickStart!=null) return;
+    idleTimer=null;
+  }
+  function idle() {
+    if (!folded || !ready() || active || work.length || quickStart!=null) return cancelIdle();
+    // Session refreshes can report the same activity for minutes at a time.
+    if (idleTimer!=null) return;
     idleTimer=schedule(()=>{
+      idleTimer=null;
       lastIdle=chooseIdle(state.mode,lastIdle,now(),random());
       play(lastIdle);
     },chaotic()?16000+random()*26000:55000+random()*85000);
@@ -1335,10 +1520,11 @@ function createPersonality({draw,now=Date.now,random=Math.random,schedule=setTim
   function play(name,line='') {
     if (!ready() || !gestures.includes(name)) return false;
     clearGesture();
-    cancel(idleTimer);
+    cancelIdle();
     active=name;
-    draw(name,line);
-    endTimer=schedule(()=>{clearGesture();idle();},name==='sleep'||name==='unwind'?6000:4200);
+    const duration=gestureDuration(name);
+    draw(name,line,duration);
+    endTimer=schedule(()=>{clearGesture();idle();},duration+200);
     return true;
   }
   function configure(next) {
@@ -1392,10 +1578,14 @@ function createPersonality({draw,now=Date.now,random=Math.random,schedule=setTim
     const sample=asideFor(name,{kind:'done',count:3,durationMs:47*minute},now(),0);
     return play(name,sample?'Preview · '+sample:'');
   }
-  return {configure,working,quick,react,preview,fold,interact,stop,
+  function completionMood(event) {
+    const reaction=chooseReaction(event,now());
+    return reaction==='slip'?'alert':reaction==='adjust'?'idle':'done';
+  }
+  return {configure,working,quick,react,preview,fold,interact,stop,completionMood,
     canLook:()=>ready() && !active,active:()=>active};
 }
-if (typeof module!=='undefined') module.exports={createPersonality,chooseIdle,chooseReaction,asideFor};
+if (typeof module!=='undefined') module.exports={createPersonality,chooseIdle,chooseReaction,asideFor,gestures,gestureDuration};
 </script>
   <script>'use strict';
 
@@ -1410,12 +1600,13 @@ if (typeof module!=='undefined') module.exports={createPersonality,chooseIdle,ch
     frame=null;
     iris?.removeAttribute('transform');
   }
-  function draw(name,line) {
+  function draw(name,line,duration) {
     center();
     if (name) {
       el('eyes').classList.remove('blink');
       // A second explicit preview of the same gesture should replay.
       void buddy.offsetWidth;
+      buddy.style.setProperty('--gesture-time',duration+'ms');
       buddy.dataset.gesture=name;
     } else delete buddy.dataset.gesture;
     el('quip').textContent=line;
@@ -1451,7 +1642,7 @@ if (typeof module!=='undefined') module.exports={createPersonality,chooseIdle,ch
     root.dataset.still = String(still);
     if (still) return;
     timer = setTimeout(() => {
-      if (widget.dataset.mood !== 'alert' && !personality?.active()) eyes.classList.add('blink');
+      if (!personality?.active()) eyes.classList.add('blink');
       timer = setTimeout(blink, 200);
     }, 8000 + Math.random() * 6000);
   }
@@ -1822,7 +2013,7 @@ function* localReferences(text) {
 
 // A deliberately small Markdown subset. Never parse reply HTML, create
 // active URLs, load external images or evaluate code.
-function renderReply(element,text,fileNode) {
+function renderReply(element,text,fileNode,{preview=false}={}) {
   const create=tag=>element.ownerDocument.createElement(tag);
   element.classList.add('reply');
   // An agent may return whole logs or pathological punctuation. Keep the full
@@ -1839,7 +2030,7 @@ function renderReply(element,text,fileNode) {
     // Leave active-content commands as source. KaTeX trust remains disabled
     // independently, including for commands produced by macro expansion.
     const active=/\\(?:href|url|includegraphics|html(?:Class|Id|Style|Data))\b/.test(tex);
-    if (tex && !active && tex.length<=8192 && tex.length<=remaining && count<128) {
+    if (!preview && tex && !active && tex.length<=8192 && tex.length<=remaining && count<128) {
       remaining-=tex.length;
       count++;
       function typeset(engine) {
@@ -1869,6 +2060,19 @@ function renderReply(element,text,fileNode) {
     // Keep unfinished emphasis as text. Distinct markers can nest, so the
     // maximum stack depth is bounded by the number of supported markers.
     const frames=[{parts:[]}];
+    // Notification text can be clipped by either the character or byte cap.
+    // Only the final fragment of a clipped preview can close implicitly.
+    const clipped=preview && source.endsWith('…');
+    function closeEmphasis() {
+      const {marker,parts}=frames.pop();
+      const formatted=create(tags[marker]);
+      if (marker.length===3) {
+        const emphasis=create('em');
+        emphasis.append(...parts);
+        formatted.append(emphasis);
+      } else formatted.append(...parts);
+      frames.at(-1).parts.push(formatted);
+    }
     let cursor=0,match;
     while ((match=token.exec(source))) {
       const [,escaped,label,url]=match;
@@ -1899,11 +2103,11 @@ function renderReply(element,text,fileNode) {
       }
       if (marker[0]==='`') {
         const close=codeEnds.get(at);
-        if (close!==undefined) {
+        if (close!==undefined || clipped) {
           const code=create('code');
           code.textContent=source.slice(end,close);
           parts.push(code);
-          cursor=token.lastIndex=close+marker.length;
+          cursor=token.lastIndex=close===undefined?source.length:close+marker.length;
         } else parts.push(marker);
         continue;
       }
@@ -1913,20 +2117,14 @@ function renderReply(element,text,fileNode) {
           (marker[0]==='*' && /\d/.test(before) && /\d/.test(after))) {
         parts.push(marker);
       } else if (frame.marker===marker && before.trim()) {
-        frames.pop();
-        const formatted=create(tag);
-        if (marker.length===3) {
-          const emphasis=create('em');
-          emphasis.append(...parts);
-          formatted.append(emphasis);
-        } else formatted.append(...parts);
-        frames.at(-1).parts.push(formatted);
+        closeEmphasis();
       } else if (after.trim() && !frames.some(f=>f.marker===marker)) {
         frames.push({marker,parts:[]});
       } else parts.push(marker);
     }
     frames.at(-1).parts.push(source.slice(cursor));
     while (frames.length>1) {
+      if (clipped) { closeEmphasis(); continue; }
       const frame=frames.pop();
       frames.at(-1).parts.push(frame.marker,...frame.parts);
     }
@@ -2619,6 +2817,17 @@ function badge() {
   if (!$('alertList').hidden) drawList();
   review.update();
 }
+function assistantPreview(n) {
+  return n.text && !n.action && !n.receipt && (n.provider==='codex' || n.provider==='claude') &&
+    (n.kind==='done' || (n.kind==='question' && n.guessed));
+}
+function inboxText(n) {
+  if (!assistantPreview(n)) return n.text;
+  const node=el('div');
+  renderReply(node,n.text,undefined,{preview:true});
+  return Array.from(node.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,pre,blockquote,th,td,:scope > .reply-math-source'),
+    item=>item.textContent).join(' · ') || node.textContent;
+}
 function drawList() {
   const rows = $('alertRows');
   // Reuse rows when other sessions update so keyboard focus stays on the
@@ -2635,7 +2844,7 @@ function drawList() {
     const status = n.error || n.uncertain ? 'Check delivery' : n.sending ? 'Sending…' :
       draft ? 'Draft' : n.ticket ? 'Reply here' : n.receipt ? 'Update' : 'Terminal only';
     const detail = n.receipt || n.action?.command || n.action?.questions?.[0]?.question ||
-      n.action?.title || n.text || n.project;
+      n.action?.title || inboxText(n) || n.project;
     row.classList.toggle('issue', !!(n.error || n.uncertain));
     row.replaceChildren(el('b',null,destination(n)), el('small',null,status),
       el('span',null,[n.app, noticeType(n), detail].filter(Boolean).join(' · ')));
@@ -2726,7 +2935,7 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   $('chat').hidden = true;
   $('notice').hidden = false;
   $('notice').dataset.kind = n.kind;
-  $('widget').dataset.mood = done && !n.uncertain && !n.failed ? 'done' : 'alert';
+  $('widget').dataset.mood = done && !n.uncertain && !n.failed ? character.completionMood(n) : 'alert';
   $('noticeType').textContent = noticeType(n);
   $('noticeWhere').textContent = [n.label || n.project, n.label && n.label!==n.project && n.project].filter(Boolean).join(' · ') || n.key?.slice(0,8) || '';
   $('noticeWhere').title = destination(n);
@@ -2742,8 +2951,14 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   };
   $('noticeTitle').textContent = n.app + (n.failed ? ' hit an error.' : done ? ' finished a turn.' : question ?
     (n.guessed ? ' may have a question.' : ' has a question.') : ' needs your approval.');
-  $('noticeText').textContent = n.text || '';
-  $('noticeText').hidden = !n.text;
+  const body=$('noticeText');
+  if (!grouped && assistantPreview(n)) renderReply(body,n.text,undefined,{preview:true});
+  else {
+    body.classList.remove('reply');
+    body.textContent=n.text || '';
+  }
+  body.scrollTop=0;
+  body.hidden=!n.text;
   $('route').textContent = 'Terminal only · ' + (done ? 'See the full reply in the original session.' : terminalReason(n));
   if (done && summary(n)) $('route').textContent=summary(n);
   $('seeSessions').hidden=!ui?.dashboard || !done || !!n.receipt;
@@ -2779,7 +2994,8 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   badge();
   fold(false);
   if ((combine || preview) && !mutedNotice(n)) {
-    character.react({...n,count:waitingCount()});
+    // Both scripted demo sessions start pending. Preview the chosen example.
+    character.react({...n,count:preview?1:waitingCount()});
   }
   markPreview(n.example || (done ? 'exampleDone' : question ? 'exampleQuestion' : 'exampleApproval'));
   if (preview && n.demoId) renderTerminal(n.demoId);
