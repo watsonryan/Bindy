@@ -307,7 +307,8 @@ function showNotice(n = notices.find(item=>!item.silenced), combine=false) {
   badge();
   fold(false);
   if ((combine || preview) && !mutedNotice(n)) {
-    character.react({...n,count:waitingCount()});
+    // Both scripted demo sessions start pending. Preview the chosen example.
+    character.react({...n,count:preview?1:waitingCount()});
   }
   markPreview(n.example || (done ? 'exampleDone' : question ? 'exampleQuestion' : 'exampleApproval'));
   if (preview && n.demoId) renderTerminal(n.demoId);

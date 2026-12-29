@@ -36,7 +36,10 @@ test('reactions use measured duration, explicit results and local time',()=>{
   assert.notEqual(chooseReaction({...done,text:'4 tests passed, 1 failed',stats:{tests:4}},noon),'dance');
   assert.equal(chooseReaction({...done,durationMs:10*minute},noon),'sweat');
   assert.equal(chooseReaction(done,night),'night');
-  assert.equal(chooseReaction({kind:'approval'},noon),'tap');
+  assert.equal(chooseReaction({kind:'question'},noon),'curious');
+  assert.equal(chooseReaction({kind:'approval'},noon),'inspect');
+  assert.equal(chooseReaction(done,noon),'proud');
+  assert.equal(asideFor('inspect',{kind:'approval'},noon,0),'');
   assert.equal(chooseReaction({kind:'question',count:3},noon),'scramble');
   for (const event of [{...done,silenced:true},{...done,receipt:'submitted'},{...done,uncertain:true}])
     assert.equal(chooseReaction(event,noon),'');
@@ -52,9 +55,52 @@ test('rare idle gestures remain discoverable with no immediate repeats',()=>{
     all.add(name);
     assert.notEqual(chooseIdle('friendly',name,noon,i/1000),name);
   }
-  assert.deepEqual([...all].sort(),['adjust','clean','peek','sleep','suspicious','unwind']);
+  assert.deepEqual([...all].sort(),['adjust','clean','peek','sleep','suspicious','unwind','wink']);
   assert.equal(chooseIdle('professional','',noon,0),'');
   assert.equal(chooseIdle('friendly','',night,0),'night');
+});
+test('unchanged activity snapshots preserve the idle deadline and work cancels it',()=>{
+  const {controller:c,tick,names,jobs}=fixture();
+  c.fold(true);
+  for(let i=0;i<5;i++) {
+    tick(10000);
+    c.working([]);
+    assert.equal(jobs.size,1);
+  }
+  tick(5000);
+  assert.equal(names().length,1);
+  tick(10000);
+  c.working([noon+65000]);
+  tick(90000);
+  assert.equal(names().length,1);
+  c.working([]);
+  tick(54999);
+  assert.equal(names().length,1);
+  tick(1);
+  assert.equal(names().length,2);
+  c.configure({visible:false});
+  assert.equal(jobs.size,0);
+});
+test('short reactions release the gaze promptly and interrupted reactions leave no stale timers',()=>{
+  const {controller:c,tick,jobs}=fixture();
+  c.fold(false);
+  c.react({kind:'question'});
+  assert.equal(c.active(),'curious');
+  tick(1300);
+  c.react({kind:'approval'});
+  tick(800);
+  assert.equal(c.active(),'inspect');
+  c.interact();
+  tick(1800);
+  assert(c.canLook());
+  assert.equal(jobs.size,0);
+  c.react({kind:'done'});
+  assert.equal(c.active(),'proud');
+  tick(2400);
+  assert(c.canLook());
+  c.preview('wink');
+  tick(1500);
+  assert(c.canLook());
 });
 test('professional, reduced motion, DND and hidden states stop timers and cancel in-flight gestures',()=>{
   const {controller:c,tick,names,jobs}=fixture();
@@ -114,14 +160,14 @@ test('only a fresh alert can play after the window first becomes visible, never 
   c.react({kind:'approval'});
   assert.deepEqual(names(),[]);
   c.configure({visible:true});
-  assert.deepEqual(names(),['tap']);
+  assert.deepEqual(names(),['inspect']);
   c.configure({paused:true});
   c.react({kind:'approval'});
   c.configure({paused:false,visible:false});
   c.react({kind:'approval'});
   tick(10*minute);
   c.configure({visible:true});
-  assert.deepEqual(names(),['tap']);
+  assert.deepEqual(names(),['inspect']);
 });
 test('humor is rate limited, ignores silenced events and never quotes incoming messages',()=>{
   const {controller:c,tick,events,names}=fixture('chaotic');

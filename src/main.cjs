@@ -313,15 +313,14 @@ function endPreview() {
 function previewPersonality() {
   if (closing || !appearance.get().animate) return {ok:false,error:'Turn on animation to preview reactions.'};
   if (activity().paused) return {ok:false,error:'Resume notifications to preview a reaction.'};
-  const samples=['dance','unwind','sleep','peek','clean','night','suspicious','watch','slip',
-    'tap','scramble','sweat','lean','adjust'];
+  const {gestures,gestureDuration}=require('../ui/personality.js');
   endPreview();
   cancelRelease();
-  previewGesture=samples[previewIndex++%samples.length];
+  previewGesture=gestures[previewIndex++%gestures.length];
   // Only this explicit click may briefly show the hidden clip. Never
   // generate a fake notification, change a preference or take focus.
   previewTimer=setTimeout(()=>{endPreview();syncVisibility();},
-    ['sleep','unwind'].includes(previewGesture)?6400:4600);
+    gestureDuration(previewGesture)+600);
   previewTimer.unref();
   ensureWindow();
   syncVisibility();

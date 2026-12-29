@@ -33,6 +33,8 @@
         <option value="professional">Professional</option><option value="friendly" selected>Friendly</option><option value="chaotic">Chaotic</option>
       </select>
       <select id="demoGesture" aria-label="Reaction">
+        <option value="curious">Curious tilt</option><option value="proud">Spring and wink</option>
+        <option value="inspect">Peer over glasses</option><option value="wink">Wink</option>
         <option value="dance">Victory dance</option><option value="adjust">Adjust glasses</option>
         <option value="sleep">Power nap</option><option value="suspicious">Look around</option>
         <option value="unwind">Unwind</option><option value="clean">Clean glasses</option>
@@ -199,12 +201,30 @@
                     <path d="M41 59l13-4M109 57l9-2M75 59Q80 54 85 59" stroke-width="6.5"/>
                     <path d="M75 59Q80 54 85 59" stroke="var(--frames)" stroke-width="3"/>
                     <use href="#lens" x="60" y="60"/><use href="#lens" x="100" y="60"/>
+                    <g id="reflections" class="prop" display="none" stroke="white" stroke-width="2.5">
+                      <g fill="#9dc9e4" stroke="none">
+                        <circle cx="60" cy="60" r="12"/><circle cx="100" cy="60" r="12"/>
+                      </g>
+                      <path d="M52 63l10-11m-6 15 4-4m32 0 10-11m-6 15 4-4"/>
+                    </g>
                     <g id="eyes">
-                      <g id="iris"><use href="#pupil" x="60" y="60"/><use href="#pupil" x="100" y="60"/></g>
+                      <g id="iris"><use id="leftEye" href="#pupil" x="60" y="60"/><use id="rightEye" href="#pupil" x="100" y="60"/></g>
+                      <path class="prop" display="none" id="winkLid" d="M92 62Q99 54 108 61" stroke-width="3.6"/>
                     </g>
                     <path class="prop" display="none" id="lids" d="M52 59q8 9 16 0m24 0q8 9 16 0" stroke-width="3.6"/>
                     <path class="prop" display="none" id="brows" d="M48 36q10-3 20 2m22 1q9-8 20-6" stroke-width="4"/>
                   </g>
+                  <g id="peering" class="prop" display="none">
+                    <path d="M50 34q7-6 17-3m24 1q10-4 18 2M75 98h10" stroke-width="3.5"/>
+                    <g fill="#fffef1" stroke-width="2.5">
+                      <ellipse cx="60" cy="48" rx="9.5" ry="10"/><ellipse cx="100" cy="48" rx="9.5" ry="10"/>
+                    </g>
+                    <g id="reading" fill="#17192d" stroke="none">
+                      <ellipse cx="60" cy="48" rx="4" ry="6"/><ellipse cx="100" cy="48" rx="4" ry="6"/>
+                      <g fill="white"><circle cx="59" cy="45" r="1.5"/><circle cx="99" cy="45" r="1.5"/></g>
+                    </g>
+                  </g>
+                  <path id="curiousBrow" class="prop" display="none" d="M47 36q8-9 20-4" stroke-width="4.5"/>
                   <g id="mouth">
                     <path id="smile" d="M72 82q7 10 15 0" stroke-width="3.6"/>
                     <path id="oops" d="M74 85q6-5 12-1" stroke-width="3.5"/>
@@ -267,6 +287,9 @@
             <use href="#glint" x="31" y="45"/><use href="#glint" x="129" y="72"/>
           </g>
           <path id="surprise" class="prop" display="none" d="M26 27l8 9M38 13l4 14M14 42l12 3" stroke-width="4.5"/>
+          <g id="twinkle" class="prop" display="none">
+            <use href="#glint" x="134" y="71"/><use href="#glint" transform="translate(143 58) scale(.5)"/>
+          </g>
           <g id="rush" class="prop" display="none">
             <path d="M12 60h14m-17 9h20m103-17h14m-16 10h20" stroke="#fffef1" stroke-width="6"/>
             <path d="M12 60h14m-17 9h20m103-17h14m-16 10h20"/>

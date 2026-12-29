@@ -122,8 +122,8 @@ function render(next) {
 }
 const personalityDescriptions={
   professional:'Subtle movement and straightforward alerts.',
-  friendly:'Expressive reactions and an occasional joke.',
-  chaotic:'More antics, more jokes, more paperclip.'
+  friendly:'Curious tilts, springy landings, winks and an occasional joke.',
+  chaotic:'Bigger reactions, more antics and more frequent jokes.'
 };
 function showAppearance({theme,accent,animate,hideIdle,personality}) {
   $('welcomeIdle').checked=hideIdle;

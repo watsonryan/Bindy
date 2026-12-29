@@ -1,9 +1,13 @@
 /* Finite performances. The resting clip has no active gesture animations.
    SVG display attributes also keep props out of the standalone app icon. */
 #buddy {
-  --beat: 4s ease-in-out both;
+  --beat: var(--gesture-time,4s) ease-in-out both;
   --story: 5.8s ease-in-out both;
+  --tilt:-14deg;
+  --kick:10deg;
+  --squish:.82;
 }
+:root[data-personality=chaotic] #buddy { --tilt:-22deg; --kick:17deg; --squish:.74 }
 #buddy :is(.prop,#floorShadow) { transform-box:fill-box; transform-origin:center }
 #buddy :is(#shoe,#finger,#cap) { transform-box:view-box }
 #buddy #pose { transform-origin:80px 84px }
@@ -13,6 +17,12 @@
 #buddy #shoe { transform-origin:102px 142px }
 #buddy #finger { transform-origin:121px 98px }
 #buddy #cap { transform-origin:83px 37px }
+#buddy #peering { transform-origin:80px 54px }
+#buddy #rightEye { transform-origin:100px 60px }
+
+/* A waiting question keeps an inviting expression after the motion ends. */
+#widget:not(.small):has(#notice[data-kind=question]:not([hidden])) #oops { display:none }
+#widget:not(.small):has(#notice[data-kind=question]:not([hidden])) #smile { display:inline }
 
 /* Only one pose owns the body at a time. Keep the original status icons. */
 #widget #buddy[data-gesture] #body { transform:none; animation-duration:0s; animation-iteration-count:1 }
@@ -21,6 +31,30 @@
 :root[data-still=true] #buddy #coil { display:inline !important }
 
 @media (prefers-reduced-motion:no-preference) {
+  #buddy[data-gesture=curious] #pose { animation:listen var(--beat) }
+  #buddy[data-gesture=curious] #iris { animation:spotQuestion var(--beat) }
+  #buddy[data-gesture=curious] #spectacles { animation:perk var(--beat) }
+  #buddy[data-gesture=curious] #curiousBrow { display:inline; animation:arch var(--beat) }
+  #buddy[data-gesture=curious] #mouth { animation:grin var(--beat) }
+  #buddy[data-gesture=curious] #floorShadow { animation:shiftShadow var(--beat) }
+
+  #buddy[data-gesture=inspect] #pose { animation:consider var(--beat) }
+  #buddy[data-gesture=inspect] #spectacles { animation:lowerRims var(--beat) }
+  #buddy[data-gesture=inspect] #peering { display:inline; animation:overRims var(--beat) }
+  #buddy[data-gesture=inspect] #reflections { display:inline; animation:overRims var(--beat) }
+  #buddy[data-gesture=inspect] #reading { animation:readAcross var(--beat) }
+  #buddy[data-gesture=inspect] :is(#iris,#mouth) { animation:behindRims var(--beat) }
+
+  #buddy[data-gesture=proud] #pose { animation:springUp var(--beat) }
+  #buddy[data-gesture=proud] #floorShadow { animation:springShadow var(--beat) }
+  #buddy[data-gesture=proud] #spectacles { animation:catchUp var(--beat) }
+  #buddy[data-gesture=wink] #pose { animation:tip var(--beat) }
+  #buddy[data-gesture=proud] { --wink-delay:calc(var(--gesture-time) * .48) }
+  #buddy:is([data-gesture=wink],[data-gesture=proud]) #rightEye { animation:wink 880ms ease-in-out var(--wink-delay,0ms) both }
+  #buddy:is([data-gesture=wink],[data-gesture=proud]) #winkLid { display:inline; animation:winkLid 880ms ease-in-out var(--wink-delay,0ms) both }
+  #buddy:is([data-gesture=wink],[data-gesture=proud]) #twinkle { display:inline; animation:twinkle 880ms ease-out var(--wink-delay,0ms) both }
+  #buddy:is([data-gesture=wink],[data-gesture=proud]) #mouth { animation:grin var(--beat) }
+
   #buddy[data-gesture="adjust"] #spectacles { animation:nudge var(--beat) }
   #buddy[data-gesture="adjust"] #finger { display:inline; animation:push var(--beat) }
   #buddy[data-gesture="adjust"] #iris { animation:lookDown var(--beat) }
@@ -65,8 +99,11 @@
   #buddy[data-gesture="dance"] #mouth { animation:grin var(--beat) }
 
   #buddy[data-gesture="slip"] #spectacles { animation:slip var(--beat) }
+  #widget #buddy[data-gesture="slip"] #mouth :is(#smile,#think) { display:none }
+  #widget #buddy[data-gesture="slip"] #mouth #oops { display:inline }
   #buddy[data-gesture="slip"] #mouth { animation:gasp var(--beat) }
-  #buddy[data-gesture="slip"] #iris { animation:lookDown var(--beat) }
+  #buddy[data-gesture="slip"] #pose { animation:doubleTake var(--beat) }
+  #buddy[data-gesture="slip"] #iris { animation:startledLook var(--beat) }
   #buddy[data-gesture="slip"] #brows { display:inline; animation:worried var(--beat) }
 
   #buddy[data-gesture="watch"] #clock { display:inline; animation:checkTime var(--beat) }
@@ -100,6 +137,116 @@
   #buddy[data-gesture="night"] #lids { display:inline; animation:shutEyes var(--beat) }
   #buddy[data-gesture="night"] #mouth { animation:yawnFace var(--beat) }
   #buddy[data-gesture="night"] #yawn { display:inline; animation:yawn var(--beat) }
+}
+
+/* Eyes lead. The wire catches up, then the lenses settle independently. */
+@keyframes spotQuestion {
+  0%,100% { transform:none }
+  7%,31% { transform:translate(-3px,-2px) }
+  42%,70% { transform:translate(2px,-2px) }
+  79% { transform:translateY(1px) }
+}
+@keyframes listen {
+  0%,5%,100% { transform:none }
+  13% { transform:translateY(5px) rotate(5deg) scale(1.06,.92) }
+  26% { transform:translate(-12px,-2px) rotate(var(--tilt)) scale(.97) }
+  37% { transform:translate(-8px,1px) rotate(-8deg) }
+  49%,72% { transform:translateX(-10px) rotate(var(--tilt)) }
+  90% { transform:rotate(3deg) }
+}
+@keyframes shiftShadow {
+  0%,100% { transform:none }
+  26%,72% { transform:translateX(6px) scaleX(.85) }
+}
+@keyframes perk {
+  0%,10%,100% { transform:none }
+  17% { transform:translateY(4px) }
+  31% { transform:translateY(-5px) scale(1.13) rotate(-4deg) }
+  44%,70% { transform:translateY(-2px) scale(1.06) }
+  90% { transform:translateY(2px) }
+}
+@keyframes arch {
+  0%,8%,90%,100% { opacity:0; transform:translateY(5px) }
+  24%,57% { opacity:1; transform:translateY(-10px) rotate(-9deg) }
+  70% { opacity:1; transform:translateY(-4px) }
+}
+@keyframes consider {
+  0%,100% { transform:none }
+  12% { transform:rotate(4deg) translateY(3px) }
+  28%,66% { transform:translate(-5px,1px) rotate(calc(var(--tilt) * .6)) }
+  83% { transform:rotate(-2deg) }
+}
+@keyframes lowerRims {
+  0%,5%,100% { transform:none }
+  20% { transform:translateY(20px) rotate(4deg) }
+  29%,70% { transform:translateY(16px) }
+  87% { transform:translateY(-3px) }
+}
+@keyframes behindRims {
+  0%,8%,86%,100% { opacity:1 }
+  14%,77% { opacity:0 }
+}
+@keyframes overRims {
+  0%,10%,84%,100% { opacity:0; transform:scaleY(.1) }
+  19%,74% { opacity:1; transform:none }
+}
+@keyframes readAcross {
+  0%,20%,54%,100% { transform:translate(-2px,-1px) }
+  35%,49%,68%,80% { transform:translate(2px,-1px) }
+}
+/* The bottom of the loop stays planted through the dip and the landing. */
+@keyframes springUp {
+  0%,100% { transform:none }
+  11% { transform:translateY(calc((1 - var(--squish)) * 64px)) scale(1.12,var(--squish)) }
+  26% { transform:translate(3px,-10px) rotate(var(--tilt)) scale(.92) }
+  39% { transform:translateY(8px) rotate(4deg) scale(1.1,.88) }
+  49% { transform:translateY(-4px) rotate(var(--kick)) scale(.96) }
+  58% { transform:translateY(3px) scale(1.04,.95) }
+  69%,80% { transform:rotate(-7deg) }
+}
+@keyframes springShadow {
+  0%,39%,58%,100% { transform:none; opacity:.19 }
+  11% { transform:scaleX(1.15); opacity:.25 }
+  26% { transform:scaleX(.55); opacity:.08 }
+  49% { transform:scaleX(.8); opacity:.13 }
+}
+@keyframes catchUp {
+  0%,10%,60%,100% { transform:none }
+  18% { transform:translateY(7px) rotate(4deg) }
+  33% { transform:translateY(-7px) rotate(-6deg) }
+  43% { transform:translateY(5px) rotate(3deg) }
+  53% { transform:translateY(-3px) }
+}
+@keyframes tip {
+  0%,100% { transform:none }
+  13% { transform:rotate(-4deg) }
+  31%,51% { transform:rotate(var(--kick)) translateY(2px) }
+  74% { transform:rotate(-3deg) }
+}
+@keyframes wink {
+  0%,16%,62%,100% { transform:none; opacity:1 }
+  28%,48% { transform:scaleY(.05); opacity:0 }
+}
+@keyframes winkLid {
+  0%,24%,54%,100% { opacity:0 }
+  28%,48% { opacity:1 }
+}
+@keyframes twinkle {
+  0%,24%,90%,100% { opacity:0; transform:scale(.1) rotate(-35deg) }
+  44% { opacity:1; transform:translate(2px,-5px) scale(1.1) }
+  63% { opacity:1; transform:translate(2px,-7px) scale(.76) rotate(15deg) }
+}
+@keyframes doubleTake {
+  0%,100% { transform:none }
+  9% { transform:translate(6px,-3px) rotate(var(--kick)) scale(.96) }
+  18% { transform:translate(-3px,2px) rotate(-6deg) }
+  31% { transform:translate(4px,-2px) rotate(var(--kick)) scale(.97) }
+  47%,73% { transform:translateY(4px) rotate(-4deg) scaleY(.94) }
+}
+@keyframes startledLook {
+  0%,100% { transform:none }
+  7%,25% { transform:translate(-3px,-2px) }
+  40%,70% { transform:translateY(3px) }
 }
 
 /* A finger nudges the right rim, first up, then back into place. */

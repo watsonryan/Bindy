@@ -69,8 +69,31 @@ if (!process.versions.electron) {
     await mode('chaotic');
     assert.notEqual(await move(.1),await move(.9),'Pupils should follow local mouse movement');
 
-    const gestures=['adjust','sleep','suspicious','unwind','clean','peek','dance','slip','watch','tap',
+    const gestures=['curious','inspect','proud','wink','adjust','sleep','suspicious','unwind','clean','peek','dance','slip','watch','tap',
       'scramble','sweat','lean','night'];
+    const pose=async (name,ms)=>js(`(()=>{
+      const buddy=$('buddy'), rect=()=>JSON.stringify(buddy.getBoundingClientRect());
+      const before=rect();
+      window.bindyPersonality.preview('${name}');
+      const animations=buddy.getAnimations({subtree:true});
+      for(const a of animations) { a.pause(); a.currentTime=${ms}; }
+      const transform=id=>getComputedStyle($(id)).transform;
+      return {fixed:before===rect(),body:transform('pose'),pupils:transform('iris')};
+    })()`);
+    await mode('friendly');
+    const curious=await pose('curious',310);
+    assert(curious.fixed && curious.pupils!=='none' && curious.body!=='none',
+      'A question should catch the eye immediately without moving the button');
+    for (const name of ['inspect','slip','proud','wink']) {
+      const shot=await pose(name,330);
+      assert(shot.fixed && shot.body!=='none',name+' needs a visible first beat inside the button');
+      if (name==='slip') assert(await js("getComputedStyle($('smile')).display==='none' && getComputedStyle($('oops')).display!=='none'"),
+        'Preview must show concern on failure even when the underlying clip is smiling');
+    }
+    assert(await js("getComputedStyle($('winkLid')).opacity>0.9 && getComputedStyle($('rightEye')).opacity<0.1 && getComputedStyle($('leftEye')).opacity==='1'"));
+    await mode('chaotic');
+    assert.notEqual((await pose('curious',310)).body,curious.body,'Chaotic exaggerates the lean');
+    assert.deepEqual(await js("Array.from($('demoGesture').options,o=>o.value).sort()"),[...gestures].sort());
     const dir=path.join(__dirname,'../dist/personality');
     if (process.env.CAPTURE) fs.mkdirSync(dir,{recursive:true});
     for (const name of gestures) {
@@ -99,6 +122,7 @@ if (!process.versions.electron) {
         fs.writeFileSync(path.join(dir,name+'-'+frame+'.png'),image.toPNG());
       }
     }
+    await preview('proud');
     const stopped=`document.documentElement.dataset.still==='true' && !$('buddy').dataset.gesture &&
       !$('buddy').getAnimations({subtree:true}).length`;
     await motion('reduce');
@@ -107,6 +131,11 @@ if (!process.versions.electron) {
     assert(await js(stopped),'Reduced motion blocks even a requested preview');
     await motion('no-preference');
     await until("document.documentElement.dataset.still==='false'");
+    await js("$('exampleQuestion').click()");
+    assert.equal(await js("$('buddy').dataset.gesture"),'curious');
+    await until("!$('buddy').dataset.gesture");
+    assert(await js("$('eyes').classList.add('blink'); getComputedStyle($('eyes')).animationName==='blink'"),
+      'Long-lived question cards should allow blinking after the gesture');
     await preview('clean');
     assert.equal(await js("$('buddy').dataset.gesture"),'clean');
     await js("$('demoMotion').click()");

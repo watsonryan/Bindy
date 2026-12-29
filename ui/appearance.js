@@ -11,12 +11,13 @@
     frame=null;
     iris?.removeAttribute('transform');
   }
-  function draw(name,line) {
+  function draw(name,line,duration) {
     center();
     if (name) {
       el('eyes').classList.remove('blink');
       // A second explicit preview of the same gesture should replay.
       void buddy.offsetWidth;
+      buddy.style.setProperty('--gesture-time',duration+'ms');
       buddy.dataset.gesture=name;
     } else delete buddy.dataset.gesture;
     el('quip').textContent=line;
@@ -52,7 +53,7 @@
     root.dataset.still = String(still);
     if (still) return;
     timer = setTimeout(() => {
-      if (widget.dataset.mood !== 'alert' && !personality?.active()) eyes.classList.add('blink');
+      if (!personality?.active()) eyes.classList.add('blink');
       timer = setTimeout(blink, 200);
     }, 8000 + Math.random() * 6000);
   }

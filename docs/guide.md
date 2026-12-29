@@ -306,8 +306,10 @@ Choose **Settings → General → Appearance → Personality**. Click **Preview*
 | Mode | What you’ll see |
 | --- | --- |
 | Professional | An occasional blink and straightforward alerts |
-| Friendly | Expressions, rare idle antics and an occasional joke |
-| Chaotic | More frequent antics and jokes |
+| Friendly | Curious tilts, springy landings, winks and an occasional joke |
+| Chaotic | Bigger reactions, more frequent antics and jokes |
+
+With **Hide when idle** on, Bindy still reacts when an alert opens. He leans toward questions, peers over his glasses for an approval and does a double take if something fails. An ordinary daytime completion gets a bounce and a wink. A report of passing tests can earn a victory dance.
 
 Friendly is the default. Move the pointer inside the widget to catch Bindy’s eye. Leave the folded clip visible to see it polish its glasses, fall asleep or occasionally unravel. A visible clip can check its watch after ten minutes of observed work. A question left open gets one closer look. Typing or clicking cancels that reminder. These reactions never answer a question or approve a command.
 

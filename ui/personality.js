@@ -3,8 +3,11 @@
 // A local clock, a few counters and canned lines. Never put terminal output
 // into a quip, treat it as markup or send it to another provider.
 const minute=60000;
-const gestures=['adjust','sleep','suspicious','unwind','clean','peek','dance','slip',
+const gestures=['curious','proud','inspect','wink','adjust','sleep','suspicious','unwind','clean','peek','dance','slip',
   'watch','tap','scramble','sweat','lean','night'];
+function gestureDuration(name) {
+  return ({curious:1950,proud:1850,inspect:2200,wink:1150,slip:2300,sleep:5800,unwind:5800})[name] || 4000;
+}
 function late(time) {
   const hour=new Date(time).getHours();
   return hour>=22 || hour<5;
@@ -12,7 +15,7 @@ function late(time) {
 function chooseIdle(mode,last,time,roll) {
   if (mode==='professional') return '';
   const rare=mode==='chaotic'?8:3;
-  const choices=[['night',late(time)?18:0],['adjust',33],['suspicious',26],['clean',18],
+  const choices=[['night',late(time)?18:0],['wink',24],['adjust',22],['suspicious',20],['clean',18],
     ['peek',12],['sleep',rare+2],['unwind',rare]].filter(([n,w])=>n!==last && w);
   let value=roll*choices.reduce((sum,[,weight])=>sum+weight,0);
   for (const [name,weight] of choices) if ((value-=weight)<0) return name;
@@ -22,7 +25,7 @@ function chooseReaction(event,time) {
   if (event.silenced || event.receipt || event.uncertain || event.kind==='closed') return '';
   if (event.kind==='question' || event.kind==='approval') {
     if (event.count>1) return 'scramble';
-    return event.kind==='approval'?'tap':'adjust';
+    return event.kind==='approval'?'inspect':'curious';
   }
   if (event.kind!=='done') return '';
   const text=event.text?.trim().replace(/^\*\*([^*]+)\*\*/, '$1') || '';
@@ -32,7 +35,7 @@ function chooseReaction(event,time) {
   if (!failure && (/^all (?:\d+ )?tests? (?:passed|pass)\b/i.test(text) ||
       (event.stats?.tests>0 && !/^(?:if|when|unless|once|after|only)\b/i.test(text)))) return 'dance';
   if (event.durationMs>=10*minute) return 'sweat';
-  return late(time)?'night':'adjust';
+  return late(time)?'night':'proud';
 }
 function asideFor(name,event,time,roll) {
   const pick=lines=>lines[Math.floor(roll*lines.length)];
@@ -52,6 +55,7 @@ function asideFor(name,event,time,roll) {
         'I think I pulled a wire.';
     case 'dance':
       return pick(['I’ve been practicing this dance.','My little wire heart is racing.','I’d clap if I could.']);
+    case 'proud':
     case 'adjust':
       return event.kind==='done'?pick(['Good news. The computer has finished thinking.',
         'I supervised the entire thing.','That’s one for the scrapbook.']):'';
@@ -80,13 +84,19 @@ function createPersonality({draw,now=Date.now,random=Math.random,schedule=setTim
   function stop() {
     interact();
     cancel(watchTimer);
-    cancel(idleTimer);
+    cancelIdle();
     clearGesture();
   }
-  function idle() {
+  function cancelIdle() {
     cancel(idleTimer);
-    if (!folded || !ready() || active || work.length || quickStart!=null) return;
+    idleTimer=null;
+  }
+  function idle() {
+    if (!folded || !ready() || active || work.length || quickStart!=null) return cancelIdle();
+    // Session refreshes can report the same activity for minutes at a time.
+    if (idleTimer!=null) return;
     idleTimer=schedule(()=>{
+      idleTimer=null;
       lastIdle=chooseIdle(state.mode,lastIdle,now(),random());
       play(lastIdle);
     },chaotic()?16000+random()*26000:55000+random()*85000);
@@ -109,10 +119,11 @@ function createPersonality({draw,now=Date.now,random=Math.random,schedule=setTim
   function play(name,line='') {
     if (!ready() || !gestures.includes(name)) return false;
     clearGesture();
-    cancel(idleTimer);
+    cancelIdle();
     active=name;
-    draw(name,line);
-    endTimer=schedule(()=>{clearGesture();idle();},name==='sleep'||name==='unwind'?6000:4200);
+    const duration=gestureDuration(name);
+    draw(name,line,duration);
+    endTimer=schedule(()=>{clearGesture();idle();},duration+200);
     return true;
   }
   function configure(next) {
@@ -169,4 +180,4 @@ function createPersonality({draw,now=Date.now,random=Math.random,schedule=setTim
   return {configure,working,quick,react,preview,fold,interact,stop,
     canLook:()=>ready() && !active,active:()=>active};
 }
-if (typeof module!=='undefined') module.exports={createPersonality,chooseIdle,chooseReaction,asideFor};
+if (typeof module!=='undefined') module.exports={createPersonality,chooseIdle,chooseReaction,asideFor,gestures,gestureDuration};
