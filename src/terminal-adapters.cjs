@@ -102,25 +102,33 @@ async function tmux(event,client,show,run,sharesProject) {
   if(lookup && event.provider==='codex' && (server!==pid || hint!==pane) && sharesProject?.(event))
     return 'ambiguous';
   if(!/^%\d+$/.test(pane) || !/^\$\d+$/.test(session) || !/^@\d+$/.test(win)) return 'missing';
-  if(linked!=='0' || !['0','1'].includes(attached)) return 'ambiguous';
+  if(linked!=='0' || !/^\d+$/.test(attached)) return 'ambiguous';
   const detached=attached==='0';
   if(!show && (detached || windowActive!=='1' || paneActive!=='1')) return false;
 
-  // Only borrow a client from another session when it is the sole client
-  // on the server. Never redirect a control-mode or read-only client.
+  // Every client on an attached session shows the same window, so a click only
+  // has to choose which one to bring forward. A detached session still needs
+  // the sole client on the server, and a passive check never picks between
+  // several. Never use a control-mode or read-only client.
   const clients=(await cli('list-clients',...detached?[]:['-t',session],
-    '-F','#{client_tty} #{client_pid} #{client_control_mode} #{client_readonly}')).trim();
+    '-F','#{client_tty} #{client_pid} #{client_control_mode} #{client_readonly} #{client_activity}')).trim();
   if(!clients) return detached?'detached':'missing';
-  const match=clients.match(/^(\/dev\/ttys\d+) (\d+) 0 0$/);
-  if(!match) return 'ambiguous';
-  const [,device,clientPid]=match;
+  const rows=clients.split('\n');
+  if(rows.length>1 && (detached || !show)) return show?'clients':false;
+  const usable=rows.map(row=>row.match(/^(\/dev\/ttys\d+) (\d+) 0 0 (\d+)$/)).filter(Boolean)
+    .map(([,device,clientPid,activity])=>({device,host:client.terminalHost(clientPid),activity:Number(activity)}));
+  if(!usable.length) return show?'clients':false;
+  // Prefer a terminal Bindy can raise, then the one used most recently.
+  usable.sort((a,b)=>!!b.host-!!a.host || b.activity-a.activity);
+  const {device}=usable[0];
   if(show) {
     if(detached) await cli('switch-client','-c',device,'-t',session+':'+win+'.'+pane);
     else await cli('select-window','-t',session+':'+win,';','select-pane','-t',pane);
     const selected=(await cli('display-message','-p','-t',pane,fields)).trim();
-    if(selected!==[pid,pane,client.tty,session,1,1,1,win,0].join(' ')) return 'offscreen';
+    const now=selected.split(' '), count=now.splice(4,1)[0];
+    if(!/^[1-9]\d*$/.test(count) || now.join(' ')!==[pid,pane,client.tty,session,1,1,win,0].join(' ')) return 'offscreen';
   }
-  const host=client.terminalHost(clientPid) || (explicit && event.term!=='tmux' ? event.term : '');
+  const host=usable[0].host || (explicit && event.term!=='tmux' ? event.term : '');
   if(!host) return show?'selected':false;
   return windowAction(run,show,host,device);
 }

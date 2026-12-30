@@ -37,7 +37,7 @@ test('ignore unvalidated pane IDs, non-default tmux sockets, private routes and 
 });
 
 function simulator({duplicate=false,answer='verified',selection=2,inTmux=false,attached=1,linked=0,provider='codex',host,
-    devices='/dev/ttys010 71 0 0',active=1,switched=true}={}) {
+    devices='/dev/ttys010 71 0 0 100',active=1,switched=true}={}) {
   const calls=[];
   function exec(file,args,options,done){
     calls.push([file,args]); assert(!options.shell && options.timeout);
@@ -45,6 +45,7 @@ function simulator({duplicate=false,answer='verified',selection=2,inTmux=false,a
       '31 30 ttys002 S+ /usr/local/bin/'+provider,'32 1 ttys003 S+ /opt/bin/'+provider,
       ...(host ? ['30 29 ttys002 Ss -zsh','29 1 ?? S '+host] : []),
       ...(inTmux ? ['30 4567 ttys002 Ss -zsh','4567 1 ?? Ss tmux',
+        '72 1 ttys011 S+ tmux','74 73 ttys012 S+ tmux','73 1 ?? S Terminal',
         '71 70 ttys010 S+ tmux','70 69 ttys010 S -zsh','69 68 ttys010 Ss /usr/bin/login',
         '68 67 ?? Ss /Library/Application Support/iTerm2/iTermServer-3.7.6',
         '67 1 ?? S /Applications/iTerm.app/Contents/MacOS/iTerm2'] : [])
@@ -260,11 +261,11 @@ test('jump switches a single client to a detached session and verifies the resul
 });
 
 test('tmux never guesses a client, selects a linked window or switches during a focus check',async()=>{
-  for(const config of [{duplicate:true},{linked:1},{attached:2},{attached:0,devices:''},
-    {attached:0,devices:'/dev/ttys010 71 0 0\n/dev/ttys011 72 0 0'},
-    {devices:'/dev/ttys010 71 1 0'},{devices:'/dev/ttys010 71 0 1'}]){
+  for(const config of [{duplicate:true},{linked:1},{attached:0,devices:''},
+    {attached:0,devices:'/dev/ttys010 71 0 0 100\n/dev/ttys011 72 0 0 200'},
+    {devices:'/dev/ttys010 71 1 0 100'},{devices:'/dev/ttys010 71 0 1 100'}]){
     const {calls,options}=simulator({inTmux:true,...config});
-    assert.equal(await showTerminal(event(inherited),options),config.devices===''?'detached':'ambiguous');
+    assert.equal(await showTerminal(event(inherited),options),config.devices===''?'detached':config.devices?'clients':'ambiguous');
     assert(!moved(calls));
     assert(!calls.some(([file])=>file==='/usr/bin/osascript'));
   }
@@ -273,6 +274,32 @@ test('tmux never guesses a client, selects a linked window or switches during a 
     assert.equal(await isTerminalFocused(event(tmux),options),!!attached);
     assert(!moved(calls));
   }
+});
+
+test('a click with several clients on the session raises the most recent supported terminal',async()=>{
+  const iterm='/dev/ttys010 71 0 0 ', other='/dev/ttys011 72 0 0 ', apple='/dev/ttys012 74 0 0 ';
+  for(const [devices,term,tty] of [
+    [[other+300,iterm+100,other+200],'iTerm.app','/dev/ttys010'],
+    [[iterm+100,apple+200],'Apple_Terminal','/dev/ttys012'],
+    [[apple+100,iterm+200],'iTerm.app','/dev/ttys010'],
+    [['/dev/ttys012 74 1 0 900',iterm+100],'iTerm.app','/dev/ttys010'],
+    [['/dev/ttys012 74 0 1 900',iterm+100],'iTerm.app','/dev/ttys010']]) {
+    const {calls,options}=simulator({inTmux:true,attached:devices.length,active:0,devices:devices.join('\n')});
+    // Keep the client count when selecting a pane in an attached session.
+    const exec=options.exec;
+    options.exec=(file,args,opts,done)=>exec(file,args,opts,(error,out)=>
+      done(error,args.includes('display-message')?out.replace('$3 1 ','$3 '+devices.length+' '):out));
+    assert.equal(await showTerminal(recovered,options),true);
+    assert(calls.some(([,args])=>args.includes('select-pane') && args.includes('%4')));
+    assert(!calls.some(([,args])=>args.includes('switch-client')));
+    assert.deepEqual(calls.at(-1)[1].slice(3),['show',term,tty,'']);
+  }
+  const unsupported=simulator({inTmux:true,attached:2,devices:[other+100,other+200].join('\n')});
+  assert.equal(await showTerminal(recovered,unsupported.options),'selected');
+  const passive=simulator({inTmux:true,attached:2,devices:[iterm+100,apple+200].join('\n'),answer:'focused'});
+  assert.equal(await isTerminalFocused(event(tmux),passive.options),false);
+  assert(!moved(passive.calls));
+  assert(!passive.calls.some(([file])=>file==='/usr/bin/osascript'));
 });
 
 test('the optional VS Code extension shows only the one terminal with the requested tty', async()=>{

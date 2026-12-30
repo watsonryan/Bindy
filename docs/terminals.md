@@ -23,7 +23,9 @@ Use the terminal button in **Sessions** or on an alert. **Jump to latest request
 
 For Codex, Bindy checks the live terminal device even when a shared server reports an old iTerm tab or tmux pane. For recovered chats without terminal information, **Find in tmux** searches the default server when you click. Bindy hides this option if another known Codex chat shares the folder.
 
-If the destination session is detached and exactly one regular, writable client is connected to the server, Bindy switches that client to the destination. The previous session keeps running. If no client is attached, attach one in your terminal first. If several clients are available, attach to the intended session yourself. Bindy skips linked windows and sessions with multiple attached clients.
+If the destination session is detached and exactly one regular, writable client is connected to the server, Bindy switches that client to the destination. The previous session keeps running. If no client is attached, attach one in your terminal first. If several clients are available, attach to the intended session yourself.
+
+If several clients are attached to the destination session, such as Terminal and a VS Code terminal, Bindy selects the pane for all of them. It then brings forward the most recently used client hosted by iTerm2, Terminal or Ghostty. Alerts are not silenced while several clients are attached. Bindy skips linked windows, control-mode clients and read-only clients.
 
 ### Requirements
 
