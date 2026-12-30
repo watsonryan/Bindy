@@ -453,6 +453,7 @@ async function openTerminal(linkOnly = false) {
   const reasons = {
     expired:'This alert’s terminal link expired.',
     selected:'Pane selected. Bring its terminal window forward.',
+    clients:'That tmux session isn’t open in a terminal Bindy can use. Attach to it, then try again.',
     detached:'Attach a terminal to the tmux session, then try again.',
     ambiguous:'Several '+app+' panes match. Choose the original pane in your terminal.',
     missing:'Couldn’t find the matching '+app+' session. It may have closed.',

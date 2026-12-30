@@ -81,6 +81,7 @@ function createDashboard({sessions,appearance,onReview,onSetup,openCodex,onDisco
       ambiguous:'More than one pane matches. Choose the original pane in your terminal.',
       denied:'Allow terminal control in System Settings → Privacy & Security → Automation.',
       missing:'That terminal pane could not be found. It may have closed.',
+      clients:'That tmux session isn’t open in a terminal Bindy can use. Attach to it, then try again.',
       detached:'Attach a terminal to the tmux session, then try again.',
       offscreen:'The selected pane is on another Space. Check Mission Control.',
       selected:'Pane selected. Bring its terminal window forward.'
