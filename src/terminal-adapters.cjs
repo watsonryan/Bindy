@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const {commands,projectClients,reveal,scanClients} = require('./iterm.cjs');
+const {commands,projectClients,reveal,listITermPanes,scanClients} = require('./iterm.cjs');
 const {safeText}=require('./decisions.cjs');
 const {clean}=require('./events.cjs');
 const {canTarget,canLocate,canFindTmux,canFindClaude,terminals} = require('./terminal.cjs');
@@ -41,29 +41,33 @@ async function wezterm(event,client,show,run) {
   return windowAction(run,show,event.term);
 }
 
-// One read-only inventory per batch. These names are for display only:
-// never use them as targets or fetch terminal text or pane titles.
+// Labels are for display only. Always target the live device and IDs.
+async function tmuxInventory(run) {
+  const fields='#{pid}\t#{pane_id}\t#{pane_tty}\t#{window_linked}\t#{window_index}\t#{pane_index}\t#{session_name}\t#{window_name}';
+  const output=await run(binary('tmux'),['-N','-L','default','list-panes','-a','-F',fields]);
+  const lines=output.replace(/\n$/,'').split('\n');
+  if (!output || lines.length>512) return new Map();
+  const panes=new Map();
+  for (const line of lines) {
+    const [pid,pane,tty,linked,index,number,session,name,...rest]=line.split('\t');
+    if (rest.length || name===undefined) return new Map();
+    if (!/^[1-9]\d{0,7}$/.test(pid) || !/^%\d{1,10}$/.test(pane) || !/^\/dev\/ttys\d+$/.test(tty) ||
+        !/^\d{1,10}$/.test(index) || !/^\d{1,10}$/.test(number) || linked!=='0' ||
+        !safeText(session,256) || !safeText(name,256) || !session.trim() || !name.trim()) continue;
+    const label='tmux · '+clean(session,32)+' / '+index+':'+clean(name,48)+' / pane '+number;
+    panes.set(tty,panes.has(tty)?null:{pid,pane,label});
+  }
+  return panes;
+}
+
 async function tmuxLabels(targets,exec) {
   const labels=new Map();
   const routes=[...targets].slice(0,64).filter(([,e])=>e && /^[a-f0-9]{16}$/.test(e.projectId) &&
     (canTarget(e) || canFindTmux(e) || canFindClaude(e)));
   if (!routes.length) return labels;
   const run=commands(exec,AbortSignal.timeout(1800));
-  const fields='#{pid}\t#{pane_id}\t#{pane_tty}\t#{window_linked}\t#{window_index}\t#{pane_index}\t#{session_name}\t#{window_name}';
   try {
-    const output=await run(binary('tmux'),['-N','-L','default','list-panes','-a','-F',fields]);
-    const lines=output.replace(/\n$/,'').split('\n');
-    if (!output || lines.length>512) return labels;
-    const panes=new Map();
-    for (const line of lines) {
-      const [pid,pane,tty,linked,index,number,session,name,...rest]=line.split('\t');
-      if (rest.length || name===undefined) return labels;
-      if (!/^[1-9]\d{0,7}$/.test(pid) || !/^%\d{1,10}$/.test(pane) || !/^\/dev\/ttys\d+$/.test(tty) ||
-          !/^\d{1,10}$/.test(index) || !/^\d{1,10}$/.test(number) || linked!=='0' ||
-          !safeText(session,256) || !safeText(name,256) || !session.trim() || !name.trim()) continue;
-      const label='tmux · '+clean(session,32)+' / '+index+':'+clean(name,48)+' / pane '+number;
-      panes.set(tty,panes.has(tty)?null:{pid,pane,label});
-    }
+    const panes=await tmuxInventory(run);
     if (!panes.size) return labels;
     const clients=await scanClients(run);
     for (const [id,event] of routes) {
@@ -79,7 +83,7 @@ async function tmuxLabels(targets,exec) {
   return labels;
 }
 
-async function tmux(event,client,show,run,sharesProject) {
+async function tmux(event,client,show,run,sharesProject,selectedPane) {
   const explicit=event.target?.startsWith('tmux:');
   const [,server,hint]=explicit ? event.target.split(':') : [];
   if(server && client.tmuxPid && server!==client.tmuxPid) {
@@ -91,11 +95,11 @@ async function tmux(event,client,show,run,sharesProject) {
   const fields='#{pid} #{pane_id} #{pane_tty} #{session_id} #{session_attached} #{window_active} #{pane_active} #{window_id} #{window_linked}';
   // The shared Codex server can inherit a different pane's environment.
   // On a click the live foreground tty identifies the pane on this server.
-  const lookup=show && (event.provider==='codex' || !explicit) && client.tmuxPid;
+  const lookup=show && (event.provider==='codex' || !explicit) && client.tmuxPid && !selectedPane;
   const output=lookup ? await cli('list-panes','-a','-F',fields) :
-    await cli('display-message','-p','-t',hint,fields);
+    await cli('display-message','-p','-t',selectedPane || hint,fields);
   const matches=output.trim().split('\n').map(line=>line.split(' '))
-    .filter(parts=>parts[0]===pid && parts[2]===client.tty && (lookup || parts[1]===hint));
+    .filter(parts=>parts[0]===pid && parts[2]===client.tty && (lookup || parts[1]===(selectedPane || hint)));
   if(!matches.length) return 'missing';
   if(matches.length!==1) return 'ambiguous';
   const [,pane,,session,attached,windowActive,paneActive,win,linked]=matches[0];
@@ -133,7 +137,34 @@ async function tmux(event,client,show,run,sharesProject) {
   return windowAction(run,show,host,device);
 }
 
-async function route(event,exec,show,sharesProject) {
+// The Codex server can pass one tab ID to multiple clients in a folder.
+// Keep identities here. The chooser sees only display labels and returns
+// an index into this click's candidates.
+async function chooseCodexPane(event,clients,run,choosePane) {
+  const direct=clients.filter(c=>!c.tmuxPid &&
+    (canLocate(event) || c.terminalHost(String(c.pid))==='iTerm.app'));
+  const multiplexed=clients.filter(c=>c.tmuxPid);
+  // One unavailable host should not remove the other host's choices.
+  const [tabs,inventory]=await Promise.all([
+    direct.length ? listITermPanes(run,direct).catch(()=>[]) : [],
+    multiplexed.length ? tmuxInventory(run).catch(()=>null) : null
+  ]);
+  const choices=tabs==='denied' ? [] : tabs;
+  for (const client of multiplexed) {
+    const row=inventory?.get(client.tty);
+    if (row && row.pid===client.tmuxPid) choices.push({client,pane:row.pane,label:row.label});
+  }
+  if (!choices.length) return tabs==='denied' ? 'denied' : 'missing';
+  const index=await choosePane(choices.map(x=>x.label));
+  if (!Number.isSafeInteger(index) || !choices[index]) return 'cancelled';
+  const {client,guid,pane}=choices[index];
+  const [live]=await projectClients(event.projectId,run,'codex',client.pid);
+  if (!live || live.tty!==client.tty || live.tmuxPid!==client.tmuxPid) return 'missing';
+  if (guid) return reveal(event,run,[live.tty],guid);
+  return tmux({term:'tmux',provider:'codex'},live,true,run,undefined,pane);
+}
+
+async function route(event,exec,show,sharesProject,choosePane) {
   const findClaude=show && canFindClaude(event);
   if(!(canTarget(event) || findClaude || (show && canFindTmux(event))) || !['codex','claude'].includes(event.provider) ||
       !/^[0-9a-f]{16}$/.test(event.projectId)) return false;
@@ -153,6 +184,11 @@ async function route(event,exec,show,sharesProject) {
       throw error;
     });
     const inTmux=show && (event.provider==='codex' || findClaude) && clients.some(c=>c.tmuxPid);
+    if (show && event.provider==='codex' && (iterm || event.target?.startsWith('tmux:')) &&
+        (clients.length>1 || sharesProject?.(event))) {
+      if (!clients.length) return 'missing';
+      return choosePane ? await chooseCodexPane(event,clients,run,choosePane) : 'ambiguous';
+    }
     if(iterm && !inTmux) return await reveal(event,run,clients.map(c=>c.tty));
     if(clients.length!==1) return clients.length?'ambiguous':'missing';
     const client=clients[0];

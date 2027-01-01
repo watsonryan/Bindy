@@ -142,14 +142,15 @@ function renderReply(element,text,fileNode,{preview=false}={}) {
   const tags={'*':'em','_':'em','**':'strong','__':'strong','***':'strong','___':'strong','~~':'del'};
   function inline(parent,source) {
     const codeEnds=codeSpans(source);
-    const syntax=/\0\d+\0|\\([\\*_`~[\]$])|`+|\*+|_+|~+|(?<!!)\[([^\0\[\]\n]{1,240})\]\((https?:\/\/[^\0\s()<>]{1,2048})\)/gi;
-    const token=new RegExp(syntax.source+'|'+localFilePattern.source,'gi');
+    // Only a clipped notification may omit the final closing delimiter.
+    const clipped=preview && source.endsWith('…');
+    const syntax=/\0\d+\0|\\([\\*_`~[\]$])|`+|\*+|_+|~+/;
+    const link=/(?<!!)\[([^\0\[\]\n]{1,240})\]\((https?:\/\/[^\0\s()<>]{1,2048})/;
+    const endLink=clipped ? /(?:\)|$)/ : /\)/;
+    const token=new RegExp([syntax.source,link.source+endLink.source,localFilePattern.source].join('|'),'gi');
     // Keep unfinished emphasis as text. Distinct markers can nest, so the
     // maximum stack depth is bounded by the number of supported markers.
     const frames=[{parts:[]}];
-    // Notification text can be clipped by either the character or byte cap.
-    // Only the final fragment of a clipped preview can close implicitly.
-    const clipped=preview && source.endsWith('…');
     function closeEmphasis() {
       const {marker,parts}=frames.pop();
       const formatted=create(tags[marker]);
@@ -182,6 +183,15 @@ function renderReply(element,text,fileNode,{preview=false}={}) {
         continue;
       }
       if (url) {
+        if (preview) {
+          // Link labels exclude brackets, so formatting here cannot recurse
+          // into another link or invoke the file renderer.
+          const caption=create('span');
+          inline(caption,label);
+          parts.push(caption);
+          if (marker.endsWith('…')) parts.push('…');
+          continue;
+        }
         const address=create('span');
         address.className='reply-url';
         address.textContent=url;

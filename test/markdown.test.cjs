@@ -20,10 +20,10 @@ class Element {
     return this.children.flatMap(node=>typeof node==='string'?[]:[...(node.tag===tag?[node]:[]),...node.all(tag)]);
   }
 }
-function render(text) {
+function render(text,options) {
   const root=new Element('div');
   root.append('old text');
-  renderReply(root,text);
+  renderReply(root,text,undefined,options);
   assert(root.classList.has('reply'));
   return root;
 }
@@ -55,6 +55,27 @@ test('clipped notification formatting stays local to the preview and loads no fi
   assert(root.textContent.includes('<b>literal</b>'));
   assert.equal(root.all('code')[0].textContent,'cut…');
   for(const tag of ['a','button','img','b','script']) assert.equal(root.all(tag).length,0);
+});
+test('notification previews keep formatted web link labels without repeating the address',()=>{
+  const text='Pushed [`ab12cd3`](https://example.org/commit/ab12cd3) to `main`. See [**notes**](http://example.org/notes).';
+  const root=render(text,{preview:true});
+  assert.equal(root.textContent,'Pushed ab12cd3 to main. See notes.');
+  assert.deepEqual(root.all('code').map(node=>node.textContent),['ab12cd3','main']);
+  assert.equal(root.all('strong')[0].textContent,'notes');
+  assert.equal(root.all('a').length,0);
+  assert(render(text).textContent.includes('https://example.org/commit/ab12cd3'));
+});
+test('only a clipped preview can abbreviate an unfinished link and code stays literal',()=>{
+  const clipped='See [`build`](https://example.org/runs/12…';
+  const root=render(clipped,{preview:true});
+  assert.equal(root.textContent,'See build…');
+  assert.equal(root.all('code')[0].textContent,'build');
+  assert.equal(render('See [report](https://…',{preview:true}).textContent,'See report…');
+  const unfinished='[Docs](https://example.org/read';
+  assert.equal(render(unfinished+'…').textContent,unfinished+'…');
+  assert.equal(render(unfinished,{preview:true}).textContent,unfinished);
+  const literal='https://example.org and `[Docs](https://example.org/read)`';
+  assert.equal(render(literal,{preview:true}).textContent,'https://example.org and [Docs](https://example.org/read)');
 });
 test('code fences preserve literals and indentation even without a closing fence',()=>{
   for(const fence of ['```','~~~']) {

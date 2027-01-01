@@ -147,10 +147,32 @@ function run() {
   return 'background';
 }`;
 
+// Keep process and pane identities out of renderer IPC. The global jump
+// shortcut can run without a window to host a contextual menu.
+function paneChooser(parent) {
+  return async labels=>{
+    const {Menu,dialog}=require('electron');
+    const message='Choose a Codex pane in this folder';
+    if (!parent) {
+      const {response}=await dialog.showMessageBox({message,buttons:['Cancel',...labels],defaultId:0,cancelId:0});
+      return response ? response-1 : undefined;
+    }
+    if (parent.isDestroyed()) return;
+    return new Promise(resolve=>{
+      const menu=Menu.buildFromTemplate([
+        {label:message,enabled:false},{type:'separator'},
+        ...labels.map((label,i)=>({label,click:()=>resolve(i)})),
+        {type:'separator'},{label:'Cancel',click:()=>resolve()}
+      ]);
+      menu.popup({window:parent,callback:()=>setImmediate(resolve)});
+    });
+  };
+}
+
 // Only the resident process invokes this on the user's explicit Show action.
 // Codex can inherit stale IDs from the shared server. Use iTerm's scripting
 // interface for these clicks. Keep the URL available without Automation access.
-async function showTerminal(event, { platform = process.platform, exec = execFile, discoverClaude, sharesProject } = {}) {
+async function showTerminal(event, { platform = process.platform, exec = execFile, discoverClaude, sharesProject, choosePane } = {}) {
   if (platform !== 'darwin') return false;
   if (event?.provider==='claude' && /^[a-f0-9]{10}$/.test(event.key) &&
       /^[a-f0-9]{16}$/.test(event.projectId) && (canTarget(event) || canFindClaude(event))) {
@@ -161,7 +183,7 @@ async function showTerminal(event, { platform = process.platform, exec = execFil
   const term = event?.term;
   if (canFindClaude(event) || canFindTmux(event) || canLocate(event) ||
       (canTarget(event) && !(term==='iTerm.app' && session.test(event.target))))
-    return require('./terminal-adapters.cjs').route(event,exec,true,sharesProject);
+    return require('./terminal-adapters.cjs').route(event,exec,true,sharesProject,choosePane);
   if (!has(term) || !terminals[term][1]) return false;
   const args = ['-b', terminals[term][1]];
   const open = argv => new Promise(resolve => {
@@ -176,4 +198,4 @@ async function showTerminal(event, { platform = process.platform, exec = execFil
   });
 }
 
-module.exports = { terminals, origin, routeEnv, canTarget, canLocate, canFindTmux, canFindClaude, terminalLabel, readTmuxLabels, isTerminalFocused, showTerminal };
+module.exports = { terminals, origin, routeEnv, canTarget, canLocate, canFindTmux, canFindClaude, terminalLabel, readTmuxLabels, isTerminalFocused, showTerminal, paneChooser };

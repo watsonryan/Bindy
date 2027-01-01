@@ -58,10 +58,23 @@ if (!process.versions.electron) {
   const target = native ? process.env.ITERM_SESSION_ID : 'w1t3p2:11111111-2222-4333-8444-555555555555';
   const show = terminal.showTerminal;
   const requests = [];
-  terminal.showTerminal = async route => {
+  const paneChoices=[];
+  terminal.showTerminal = async (route,{choosePane}) => {
     requests.push(route);
     if (requests.length === 1) return 'ambiguous';
-    if (!native) return true;
+    if (!native) {
+      const {Menu}=require('electron');
+      const popup=Menu.prototype.popup;
+      try {
+        Menu.prototype.popup=function({callback}){
+          if (requests.length===3) this.items.find(i=>i.label==='Tab B').click();
+          callback();
+        };
+        const choice=await choosePane(['Tab A','Tab B']);
+        paneChoices.push(choice);
+        return choice===1 ? true : 'cancelled';
+      } finally { Menu.prototype.popup=popup; }
+    }
     assert.equal(route.projectId, require('../src/events.cjs').projectInfo(process.env.BINDY_TEST_PROJECT).projectId);
     const {isFocused} = require('../src/iterm.cjs');
     assert.equal(await isFocused(route),false,'the Bindy fixture has focus');
@@ -121,9 +134,9 @@ if (!process.versions.electron) {
         if (process.platform === 'darwin') {
           assert(await exec("!$('terminal').hidden && $('terminal').textContent==='Show iTerm tab'"));
           assert(await exec("$('terminal').click(); $('terminal').click(); $('terminal').disabled"));
-          await waitFor("!$('terminal').disabled && $('terminalHelp').textContent.includes('iTerm')");
+          await waitFor("!$('terminal').disabled && $('terminalHelp').textContent.length>0");
           assert(visible && requests.length === 1);
-          assert(await exec("$('terminalHelp').textContent.includes('Several iTerm panes')"));
+          assert(!await exec("$('terminalHelp').textContent.includes('Several iTerm panes')"));
           assert.equal(requests[0].provider, 'codex');
           assert.match(requests[0].projectId, /^[a-f0-9]{16}$/);
           assert(requests[0].term === 'iTerm.app' && requests[0].target === target);
@@ -132,13 +145,19 @@ if (!process.versions.electron) {
             app.focus({steal:true});
             for (let i=0; i<40 && !win.isFocused(); i++) await sleep(30);
             assert(win.isFocused(), 'fixture must have focus before the reveal');
+          } else {
+            await exec("$('terminal').click()");
+            await waitFor("!$('terminal').disabled");
+            assert(visible && await exec("!compact && !$('terminalHelp').textContent"),
+              'Cancelling the picker keeps the alert open without an error');
           }
           await exec("$('terminal').click()");
           await waitFor("compact || !$('terminal').disabled");
           assert(await exec("compact"),await exec("$('terminalHelp').textContent"));
           await waitFor(collapsed);
           if (native) hideFixture();
-          assert.equal(requests.length, 2);
+          assert.equal(requests.length, native ? 2 : 3);
+          if(!native) assert.deepEqual(paneChoices,[undefined,1]);
           assert(requests[1].target === target);
           assert(!visible, 'successful retry folds the alert');
           console.log(native ? 'Native iTerm reveal passed.' : 'Terminal retry passed.');
@@ -166,16 +185,18 @@ if (!process.versions.electron) {
         await waitFor(collapsed);
         console.log('Grouped completions, metrics and failure alert passed.');
         notify('codex',{session_id:'formatted',hook_event_name:'Stop',last_assistant_message:
-          'Running with **Friendly** and **Hide when idle** enabled.\n\n- **Questions** — curious lean\n- **Approvals** — review `git status`'});
+          'Running with **Friendly** and **Hide when idle** enabled.\n\n- **Questions** — curious lean\n- **Approvals** — review [`git status`](https://example.org/commit/123)'});
         await expectNotice('done','Running with Friendly');
         assert.deepEqual(await exec("Array.from($('noticeText').querySelectorAll('strong'),s=>s.textContent)"),
           ['Friendly','Hide when idle','Questions','Approvals']);
         assert.equal(await exec("$('noticeText').querySelectorAll('li').length"),2);
         assert.equal(await exec("$('noticeText').querySelector('code').textContent"),'git status');
+        assert(!await exec("$('noticeText').textContent.includes('https://')"));
         assert(await exec("getComputedStyle($('noticeText').querySelector('p')).fontSize===getComputedStyle($('noticeText').querySelector('li')).fontSize"));
         await exec("$('inbox').click()");
         await waitFor("!$('alertList').hidden");
         assert.match(await exec("$('alertRows').firstElementChild.textContent"),/enabled\. · Questions — curious lean · Approvals — review git status/);
+        assert(!await exec("$('alertRows').firstElementChild.textContent.includes('https://')"));
         await exec("$('alertRows').firstElementChild.click()");
         await expectNotice('done','Running with Friendly');
         await exec("$('dismiss').click()");

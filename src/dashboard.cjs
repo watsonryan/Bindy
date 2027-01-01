@@ -2,7 +2,7 @@
 const {BrowserWindow,ipcMain,dialog,screen,shell}=require('electron');
 const path=require('node:path');
 const {pathToFileURL}=require('node:url');
-const {terminalLabel,showTerminal,readTmuxLabels:defaultLabels}=require('./terminal.cjs');
+const {terminalLabel,showTerminal,paneChooser,readTmuxLabels:defaultLabels}=require('./terminal.cjs');
 const {agentName}=require('./events.cjs');
 const {followPointer}=require('./display.cjs');
 const {createAttachments}=require('./attachments.cjs');
@@ -73,10 +73,11 @@ function createDashboard({sessions,appearance,onReview,onSetup,openCodex,onDisco
       return entries;
     }
     let result;
-    try {result=await reveal(target,{sharesProject:sessions.sharesProject,discoverClaude:lookupClaude});} catch {}
+    try {result=await reveal(target,{sharesProject:sessions.sharesProject,discoverClaude:lookupClaude,
+      choosePane:openCodex ? paneChooser(panel) : null});} catch {}
     labelKey=null;
     refresh();
-    if (result===true) return '';
+    if (result===true || result==='cancelled') return '';
     return ({
       ambiguous:'More than one pane matches. Choose the original pane in your terminal.',
       denied:'Allow terminal control in System Settings → Privacy & Security → Automation.',

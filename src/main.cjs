@@ -11,7 +11,7 @@ const { Inbox } = require('../ui/inbox.js');
 const { shortcuts } = require('./shortcut.cjs');
 const { controls } = require('./controls.cjs');
 const { listen, stateDir, privateDir } = require('./pipe.cjs');
-const { terminalLabel, isTerminalFocused, canLocate, showTerminal } = require('./terminal.cjs');
+const { terminalLabel, isTerminalFocused, canLocate, showTerminal, paneChooser } = require('./terminal.cjs');
 const { providerStatus, replyStatus } = require('./status.cjs');
 const { inspectHooks } = require('../bin/setup.cjs');
 const { createClaude } = require('./claude.cjs');
@@ -491,7 +491,7 @@ message('terminal', (term, route, linkOnly) => {
   if (!saved || saved.term !== term) return 'expired';
   if (!term && saved.provider==='codex' && sessions.sharesProject(saved)) return 'ambiguous';
   if (linkOnly === true && canLocate(saved)) return showTerminal({term,target:saved.target});
-  return showTerminal(saved,{sharesProject:sessions.sharesProject});
+  return showTerminal(saved,{sharesProject:sessions.sharesProject,choosePane:alertsOnly ? null : paneChooser(win)});
 });
 message('folder', async () => {
   busy();

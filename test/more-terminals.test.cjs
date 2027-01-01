@@ -37,12 +37,12 @@ test('ignore unvalidated pane IDs, non-default tmux sockets, private routes and 
 });
 
 function simulator({duplicate=false,answer='verified',selection=2,inTmux=false,attached=1,linked=0,provider='codex',host,
-    devices='/dev/ttys010 71 0 0 100',active=1,switched=true}={}) {
+    devices='/dev/ttys010 71 0 0 100',active=1,switched=true,inventory,denied=false}={}) {
   const calls=[];
   function exec(file,args,options,done){
     calls.push([file,args]); assert(!options.shell && options.timeout);
     if(file==='/bin/ps')return done(null,[
-      '31 30 ttys002 S+ /usr/local/bin/'+provider,'32 1 ttys003 S+ /opt/bin/'+provider,
+      '31 30 ttys002 S+ /usr/local/bin/'+provider,'32 67 ttys003 S+ /opt/bin/'+provider,
       ...(host ? ['30 29 ttys002 Ss -zsh','29 1 ?? S '+host] : []),
       ...(inTmux ? ['30 4567 ttys002 Ss -zsh','4567 1 ?? Ss tmux',
         '72 1 ttys011 S+ tmux','74 73 ttys012 S+ tmux','73 1 ?? S Terminal',
@@ -51,6 +51,9 @@ function simulator({duplicate=false,answer='verified',selection=2,inTmux=false,a
         '67 1 ?? S /Applications/iTerm.app/Contents/MacOS/iTerm2'] : [])
     ].join('\n'));
     if(file==='/usr/sbin/lsof')return done(null,'p31\0\nfcwd\0n/work/project\0\np32\0\nfcwd\0n/'+(duplicate?'work/project':'other')+'\0\n');
+    if(file==='/usr/bin/osascript' && args[3]==='list')
+      return done(null,denied?'denied':JSON.stringify([{tty:'/dev/ttys003',guid:'aaaaaaaa-2222-4333-8444-555555555555',
+        w:1,t:3,p:1,name:'Direct session'}]));
     if(file==='/usr/bin/osascript')return done(null,answer);
     if(file.endsWith('/wezterm')){
       if(args.includes('list'))return done(null,JSON.stringify([{pane_id:2,tty_name:'/dev/ttys002'}]));
@@ -59,6 +62,8 @@ function simulator({duplicate=false,answer='verified',selection=2,inTmux=false,a
     }
     if(file.endsWith('/tmux')){
       assert.deepEqual(args.slice(0,3),['-N','-L','default']);
+      if(inventory && args.includes('list-panes') && args.at(-1).includes('window_name'))
+        return inventory instanceof Error ? done(inventory) : done(null,inventory);
       if(args.includes('display-message') || args.includes('list-panes'))
         return done(null,`4567 %4 /dev/ttys002 $3 ${attached} ${active} ${active} @12 ${linked}\n`);
       if(args.includes('list-clients'))return done(null,devices);
@@ -111,6 +116,38 @@ test('tmux checks the server and never types or runs a command in the pane',asyn
 const inherited={TERM_PROGRAM:'iTerm.app',ITERM_SESSION_ID:'w1t2p3:11111111-2222-4333-8444-555555555555'};
 const recovered={...event({}),threadId:'0199a213-81c0-7800-8aa1-bbab2a035a53'};
 const moved=calls=>calls.some(([,args])=>args.includes('select-pane') || args.includes('switch-client'));
+
+test('shared Codex projects can confirm a live tmux pane behind an inherited iTerm ID',async()=>{
+  for(const duplicate of [false,true]) for(const pane of ['%4','%7']) {
+    const inventory=['4567',pane,'/dev/ttys002',0,1,0,'work','Build'].join('\t')+'\n';
+    const {calls,options}=simulator({inTmux:true,duplicate,inventory,answer:'verified'});
+    let labels,switched;
+    const result=await showTerminal({...recovered,...origin(inherited)},{...options,sharesProject:()=>true,
+      choosePane:async choices=>{
+        labels=choices;
+        switched=moved(calls);
+        return choices.findIndex(text=>text.includes('Build'));
+      }});
+    assert.equal(switched,false);
+    assert(labels.includes('tmux · work / 1:Build / pane 0'));
+    assert.equal(labels.some(s=>s.includes('Direct session')),duplicate);
+    assert.equal(result,pane==='%4'?true:'missing');
+    assert.equal(moved(calls),pane==='%4');
+  }
+});
+
+test('a mixed folder still offers verified panes with a tmux hint or one inaccessible host',async()=>{
+  const available=['4567','%4','/dev/ttys002',0,1,0,'work','Build'].join('\t')+'\n';
+  for (const [env,inventory,denied] of [[tmux,available,false],[inherited,Error('offline'),false],[inherited,available,true]]) {
+    const {calls,options}=simulator({inTmux:true,duplicate:true,inventory,denied});
+    let labels;
+    const result=await showTerminal(event(env),{...options,choosePane:async choices=>{labels=choices;}});
+    assert.equal(result,'cancelled');
+    assert.equal(labels.some(s=>s.includes('Direct session')),!denied);
+    assert.equal(labels.some(s=>s.includes('Build')),inventory===available);
+    assert(!moved(calls));
+  }
+});
 
 const discovered={provider:'claude',term:'',projectId:recovered.projectId,claudePid:31};
 test('tmux names use a single read-only inventory, verified client and no pane titles',async()=>{

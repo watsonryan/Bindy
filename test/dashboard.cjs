@@ -91,10 +91,20 @@ if (!process.versions.electron) {
     }
     const appearance={get:()=>({theme:'light',accent:'blue'})};
     const sessions=createSessions({onChange:()=>dashboard.refresh()});
+    let pickPane=false;
     const dashboard=createDashboard({appearance,sessions,openCodex,onDiscover:sessions.discover,platform:'darwin',
       readTmuxLabels:async targets=>new Map([...targets].filter(([,route])=>route.key==='c')
         .map(([id])=>[id,'tmux · build / 1:editor / pane 0'])),
-      reveal:async route=>{selected=route;return 'ambiguous';},
+      reveal:async (route,{choosePane})=>{
+        selected=route;
+        if(!pickPane) return 'ambiguous';
+        const {Menu}=require('electron');
+        const popup=Menu.prototype.popup;
+        try {
+          Menu.prototype.popup=({callback})=>callback();
+          return await choosePane(['Tab A','Tab B'])==null?'cancelled':true;
+        } finally { Menu.prototype.popup=popup; }
+      },
       onReview:id=>{reviewed=id;},onSetup:()=>{setup=true;}});
     dashboard.open();
     let win=BrowserWindow.getAllWindows()[0];
@@ -199,6 +209,9 @@ if (!process.versions.electron) {
     await js('document.querySelector("[data-action=jump]").click()');
     await until('document.getElementById("info").textContent.includes("More than one")');
     assert.equal(selected.target,base.target);
+    pickPane=true;
+    assert.equal(await dashboard.jump(sessions.latestAction()),'','Cancelling a pane selection does not report a failure');
+    pickPane=false;
     await js('const input=document.getElementById("search");input.value="Atlas";input.dispatchEvent(new Event("input"))');
     assert.equal(await js('document.querySelectorAll("article").length'),1);
     assert.equal(await js('$("sessionApps").textContent'),'Claude Code');

@@ -1,7 +1,8 @@
 'use strict';
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const { projectInfo } = require('./events.cjs');
+const { projectInfo, clean } = require('./events.cjs');
+const { safeText } = require('./decisions.cjs');
 const { canTarget, canLocate } = require('./terminal.cjs');
 
 // A tmux pane and its host tab have different devices. Follow the agent's
@@ -86,11 +87,30 @@ async function isFocused(event, exec=execFile) {
   } catch { return false; }
 }
 
-async function reveal(event, run, devices) {
-  const result = await run('/usr/bin/osascript', ['-l','JavaScript',path.join(__dirname,'reveal-iterm.js'),
-    event.target.split(':')[1], ...devices], 30000);
+const script=path.join(__dirname,'reveal-iterm.js');
+async function listITermPanes(run, clients) {
+  const devices=clients.map(c=>c.tty);
+  const result=await run('/usr/bin/osascript',['-l','JavaScript',script,'list',...devices],30000);
+  if (result.trim()==='denied') return 'denied';
+  if (result.trim()==='missing') return [];
+  const panes=JSON.parse(result);
+  const choices=[];
+  for (const {guid,tty,w,t,p,name} of panes) {
+    const client=clients.find(c=>c.tty===tty);
+    if (!client || ![w,t,p].every(i=>Number.isSafeInteger(i) && i>0) ||
+        typeof guid!=='string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(guid)) continue;
+    const title=safeText(name,256) && clean(name,48);
+    const label='iTerm · Window '+w+' · Tab '+t+' · Pane '+p+(title?' — '+title:'');
+    choices.push({client,label,guid});
+  }
+  return choices;
+}
+
+async function reveal(event, run, devices, selected) {
+  const args=selected ? ['selected',selected] : [event.target.split(':')[1]];
+  const result = await run('/usr/bin/osascript', ['-l','JavaScript',script,...args,...devices], 30000);
   const code = result.trim();
   if (code === 'verified') return true;
   return ['missing','ambiguous','offscreen','denied'].includes(code) ? code : false;
 }
-module.exports = { reveal, isFocused, scanClients, projectClients, commands };
+module.exports = { reveal, listITermPanes, isFocused, scanClients, projectClients, commands };
