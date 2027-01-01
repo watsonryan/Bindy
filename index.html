@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oeWNyMiZAjPjvqFKsNYzEYoiWY9aNVr2kFTCptwjNys=' 'sha256-Th9K58Dm157SJk6oNldTDT0vUZ4+X/hFmN1mcVqMMK0=' 'sha256-1f122fuB9IYAhgU4cwkeDe4iwFkZZMQlKDJFOmCNNE0=' 'sha256-RupmQ5vOtjeo2YcXfnxvPPmv2sXTLfO8kVMpHNtLX+Y=' 'sha256-YkE8ZniieW8n13b2Dj1ZbSQhtrURsmrlM0FaHznvijU=' 'sha256-MS5EA2S4lmLdzTOeAAeq6hjfTiZnFsg/Ws5srnpWtHk=' 'sha256-usQtzAeLjw29LN7/DF1ge4FdSf8OCeZc4zIE8aCT5gE=' 'sha256-vFY997CjrgdESxoyjaatX18h1dwkuYJiV0/RCtQLf5k=' 'sha256-SVIDtafwd7jIKgUoUMUucuKIdFZz2TN+/tDpl6puV9Y=' 'sha256-d+ykacce7Tgx9UvrCPNOOI0OgN5nPjMYFcIV5/YQ2fI='; style-src 'sha256-S6VkpB+YilLGND+IDZsM0kQXr5OwiNxJ1erA91m9G2I=' 'sha256-C9yYuOcqciWG7t8KzDvfpp9oJGS8DLZoz4JjNfTxp9A=' 'sha256-5cF0zWPTZaEzSNLQkeALHNGqt/hIH3xcnM9O4kIJ5vQ=' 'sha256-F1Tdv7gVTOTDBdHXNuDk/tTMGLIWcA5g/w+b9DsqP9w=' 'sha256-K9FRPE2c05hgrwRPJho4nPJtpI600LBciKjphQvidbs=' 'sha256-1QFaew2yUWr1d+nFV+zv7gYbbyUShztsY3FNbsjHPCA='; font-src data:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-oeWNyMiZAjPjvqFKsNYzEYoiWY9aNVr2kFTCptwjNys=' 'sha256-Th9K58Dm157SJk6oNldTDT0vUZ4+X/hFmN1mcVqMMK0=' 'sha256-1f122fuB9IYAhgU4cwkeDe4iwFkZZMQlKDJFOmCNNE0=' 'sha256-RupmQ5vOtjeo2YcXfnxvPPmv2sXTLfO8kVMpHNtLX+Y=' 'sha256-YkE8ZniieW8n13b2Dj1ZbSQhtrURsmrlM0FaHznvijU=' 'sha256-s0yaqlX+BCaxT9asE4Wc84ZF2ewCj+PQjYE7UjQNYyM=' 'sha256-usQtzAeLjw29LN7/DF1ge4FdSf8OCeZc4zIE8aCT5gE=' 'sha256-vFY997CjrgdESxoyjaatX18h1dwkuYJiV0/RCtQLf5k=' 'sha256-SVIDtafwd7jIKgUoUMUucuKIdFZz2TN+/tDpl6puV9Y=' 'sha256-uwB48g/4Mr8Q3ujcYn883kisI1RlRvJ8EwTlrAqZjl0='; style-src 'sha256-S6VkpB+YilLGND+IDZsM0kQXr5OwiNxJ1erA91m9G2I=' 'sha256-C9yYuOcqciWG7t8KzDvfpp9oJGS8DLZoz4JjNfTxp9A=' 'sha256-5cF0zWPTZaEzSNLQkeALHNGqt/hIH3xcnM9O4kIJ5vQ=' 'sha256-F1Tdv7gVTOTDBdHXNuDk/tTMGLIWcA5g/w+b9DsqP9w=' 'sha256-K9FRPE2c05hgrwRPJho4nPJtpI600LBciKjphQvidbs=' 'sha256-1QFaew2yUWr1d+nFV+zv7gYbbyUShztsY3FNbsjHPCA='; font-src data:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>Try Bindy · A desktop paperclip for Codex and Claude Code</title>
   <meta name="description" content="Try scripted terminal questions, command reviews and Quick ask right in the browser.">
   <link rel="icon" href="icon.png">
@@ -2055,14 +2055,15 @@ function renderReply(element,text,fileNode,{preview=false}={}) {
   const tags={'*':'em','_':'em','**':'strong','__':'strong','***':'strong','___':'strong','~~':'del'};
   function inline(parent,source) {
     const codeEnds=codeSpans(source);
-    const syntax=/\0\d+\0|\\([\\*_`~[\]$])|`+|\*+|_+|~+|(?<!!)\[([^\0\[\]\n]{1,240})\]\((https?:\/\/[^\0\s()<>]{1,2048})\)/gi;
-    const token=new RegExp(syntax.source+'|'+localFilePattern.source,'gi');
+    // Only a clipped notification may omit the final closing delimiter.
+    const clipped=preview && source.endsWith('…');
+    const syntax=/\0\d+\0|\\([\\*_`~[\]$])|`+|\*+|_+|~+/;
+    const link=/(?<!!)\[([^\0\[\]\n]{1,240})\]\((https?:\/\/[^\0\s()<>]{1,2048})/;
+    const endLink=clipped ? /(?:\)|$)/ : /\)/;
+    const token=new RegExp([syntax.source,link.source+endLink.source,localFilePattern.source].join('|'),'gi');
     // Keep unfinished emphasis as text. Distinct markers can nest, so the
     // maximum stack depth is bounded by the number of supported markers.
     const frames=[{parts:[]}];
-    // Notification text can be clipped by either the character or byte cap.
-    // Only the final fragment of a clipped preview can close implicitly.
-    const clipped=preview && source.endsWith('…');
     function closeEmphasis() {
       const {marker,parts}=frames.pop();
       const formatted=create(tags[marker]);
@@ -2095,6 +2096,15 @@ function renderReply(element,text,fileNode,{preview=false}={}) {
         continue;
       }
       if (url) {
+        if (preview) {
+          // Link labels exclude brackets, so formatting here cannot recurse
+          // into another link or invoke the file renderer.
+          const caption=create('span');
+          inline(caption,label);
+          parts.push(caption);
+          if (marker.endsWith('…')) parts.push('…');
+          continue;
+        }
         const address=create('span');
         address.className='reply-url';
         address.textContent=url;
@@ -3118,13 +3128,15 @@ async function openTerminal(linkOnly = false) {
   button.disabled = false;
   button.textContent = terminalAction(n);
   if (opened === true) return fold(true);
+  if (opened === 'cancelled') return;
   const app = n.terminal.replace(/ (tab|pane|terminal)$/, '');
   const help = $('terminalHelp');
   const reasons = {
     expired:'This alert’s terminal link expired.',
     selected:'Pane selected. Bring its terminal window forward.',
+    clients:'That tmux session isn’t open in a terminal Bindy can use. Attach to it, then try again.',
     detached:'Attach a terminal to the tmux session, then try again.',
-    ambiguous:'Several '+app+' panes match. Choose the original pane in your terminal.',
+    ambiguous:'Bindy couldn’t verify a single destination. Check the original terminal or attached tmux clients.',
     missing:'Couldn’t find the matching '+app+' session. It may have closed.',
     offscreen:app+' didn’t show the selected pane. Check your other Spaces in Mission Control.',
     denied:'To show that session, allow '+app+' control in System Settings → Privacy & Security → Automation.'
