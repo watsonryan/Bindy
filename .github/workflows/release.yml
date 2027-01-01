@@ -62,10 +62,13 @@ jobs:
             exit 0
           fi
           notes="Apple silicon beta for macOS 13+. Ad-hoc signature only, no Apple notarization. See the README for setup and source instructions."
-          if [[ "$GITHUB_REF_NAME" == v0.9.0-beta.2 ]]; then
-            notes="**New in beta 2** — Friendly leans in for questions, peeks over his glasses for approvals, celebrates passing tests and does a double take on failures. Turn on **Hide when idle** to see these reactions only when Bindy pops up.
+          if [[ "$GITHUB_REF_NAME" == v0.9.0-beta.3 ]]; then
+            notes="**New in beta 3** — When Codex sessions share a folder, choose the iTerm or tmux pane from an alert or Sessions. Bindy checks that the selected process and pane still match before switching. Press **Esc** to cancel.
 
-          Codex and Claude Code notification previews now keep bold text, inline code, paragraphs and lists. Gesture previews get their full duration even when Bindy starts hidden.
+          - With several terminals attached to one tmux session, Bindy selects the pane and brings the most recently used supported terminal forward.
+          - Compact notifications show linked commit hashes as inline code and omit long web addresses. The full reply keeps the address.
+
+          To update an existing Homebrew installation, quit Bindy, run **brew update** and **brew upgrade --cask watsonryan/bindy/bindy**, then reopen Bindy.
 
           **Also in 0.9** — Press **⌘⇧B** to search Codex and Claude Code sessions by project, agent or tmux window. Use the arrow keys and Enter to jump to a verified pane on macOS. Bindy checks the live destination again before switching.
 

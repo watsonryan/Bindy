@@ -1,5 +1,12 @@
 # Bindy verification
 
+## 0.9.0-beta.3
+
+On 1 January 2027 a clean export of the staged source passed all 367 Node tests, the Electron suite and the Apple silicon package checks. The extracted app passed checksum, signature, architecture, icon, license, hook setup and hidden renderer checks. The package test compares all eight runtime files changed since beta 2 with their source files. This beta has an ad-hoc signature and no Apple notarization.
+
+- Routing tests covered multiple Codex sessions in one folder, mixed iTerm and tmux destinations, cancellation and stale selections. A combined simulation selected the requested tmux pane and raised the most recently used supported terminal with two clients attached.
+- Desktop tests checked that the alert stays open when the picker is canceled. Notification and inbox previews showed formatted link labels without the web address. Full replies retained the address.
+
 ## 0.9.0-beta.2
 
 On 28 December 2026 a clean export of the staged source passed all 359 Node tests, the Electron suite and the Apple silicon package checks. The extracted app passed checksum, signature, architecture, icon, license, hook setup and hidden renderer checks. This beta uses an ad-hoc signature and has no Apple notarization.

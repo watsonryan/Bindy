@@ -8,7 +8,7 @@ A desktop paperclip for **Codex and Claude Code**. Review questions and approval
 
 [![Bindy showing a terminal question and a command review](docs/assets/bindy.gif)](https://watsonryan.github.io/Bindy/)
 
-[Download the interactive demo](https://github.com/watsonryan/Bindy/releases/download/v0.9.0-beta.2/Bindy-Interactive.html) or open [ui/index.html](ui/index.html) in a local checkout. Switch between the two simulated terminals while drafting a reply. The demo uses scripted conversations and runs no commands.
+[Download the interactive demo](https://github.com/watsonryan/Bindy/releases/download/v0.9.0-beta.3/Bindy-Interactive.html) or open [ui/index.html](ui/index.html) in a local checkout. Switch between the two simulated terminals while drafting a reply. The demo uses scripted conversations and runs no commands.
 
 ## Find the session that needs you
 
@@ -35,13 +35,15 @@ Pin or rename a chat to find it after a restart. The **Check** filter shows chat
 
 ## macOS beta
 
+**New in beta 3** — When Codex sessions share a folder, choose the [iTerm or tmux pane](docs/terminals.md) you want to open. Bindy checks the pane again before switching. If several terminals are attached to the same tmux session, Bindy raises the most recently used supported terminal. Compact previews show linked commit hashes without the long URL.
+
 **New in beta 2** — Friendly leans in for questions, peeks over his glasses for approvals and celebrates passing tests. These [reactions](docs/guide.md#personality) work with **Hide when idle** enabled. Codex and Claude Code popups now preserve bold text, inline code, paragraphs and lists.
 
 **New in 0.9** — Search Codex and Claude Code sessions together and jump to the [matching tmux pane](docs/terminals.md#jumping-to-a-tmux-session). Answer [Claude Code questions](docs/claude.md) with number keys, multiple choices or your own text. Mute one session or turn off successful completion alerts in **Settings → Notifications**.
 
 The Homebrew package targets **Apple silicon on macOS 13 or later**. This beta has an ad-hoc signature only and lacks Apple notarization. If macOS blocks the package, leave its protections enabled and use the [source instructions](docs/guide.md#from-source) or wait for a notarized release.
 
-Install from the [Homebrew tap](https://github.com/watsonryan/homebrew-bindy) or download the [Apple silicon prerelease](https://github.com/watsonryan/Bindy/releases/tag/v0.9.0-beta.2).
+Install from the [Homebrew tap](https://github.com/watsonryan/homebrew-bindy) or download the [Apple silicon prerelease](https://github.com/watsonryan/Bindy/releases/tag/v0.9.0-beta.3).
 
 Review the [cask](https://github.com/watsonryan/homebrew-bindy/blob/main/Casks/bindy.rb) first. If you trust it, use the following commands. On older Homebrew versions without `brew trust`, omit the middle line.
 
